@@ -485,13 +485,10 @@ test('E05-S15 Master data opens with all five registers empty', async ({ page, s
   await empty('Customers', 'No customers yet');
 });
 
-test('E05-S15 Planning sidebar opens only live views for a new plant', async ({
-  page,
-  startPlant,
-}) => {
+test('E05-S15 Planning sidebar opens only live views for a new plant', async ({ startPlant }) => {
   const { open, main, empty, checkPage } = await startPlant('Sidebar');
   await empty('Customer orders', 'No customer orders yet');
-  await expect(page.getByRole('link', { name: 'Stock', exact: true })).toHaveCount(0);
+  await empty('Stock', 'No warehouses at this plant');
   await empty('Production orders', 'No production orders yet');
   await empty('Job orders', 'No open job orders');
   for (const name of ['Order Gantt', 'Planning board']) {
@@ -500,6 +497,92 @@ test('E05-S15 Planning sidebar opens only live views for a new plant', async ({
     await expect(main.getByText(/06:00 in Europe\/Stockholm/)).toBeVisible();
     await checkPage(`${name} defaults to the new plant`);
   }
+});
+
+test('E06-S07 first admin sets up Stock, counts zero and reloads a recount', async ({
+  page,
+  startPlant,
+  checkA11y,
+}) => {
+  test.slow();
+  const { main, open, checkPage } = await startPlant('Inventory');
+  const gate = Promise.withResolvers<void>();
+  await page.route('**/graphql', async (route) => {
+    if (route.request().postData()?.includes('StockWarehouses')) await gate.promise;
+    await route.continue();
+  });
+  await open('Stock');
+  await expect(main.getByText('Loading warehouses…')).toBeVisible();
+  await checkA11y('Stock loading', { busy: true });
+  gate.resolve();
+  await main.getByRole('link', { name: 'Manage warehouses' }).click();
+  await page.getByRole('button', { name: 'New warehouse' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Code').fill('A');
+  await dialog.getByLabel('Name', { exact: true }).fill('Stores');
+  await dialog.getByLabel('Plant', { exact: true }).selectOption({ label: 'West Works' });
+  await dialog.getByRole('button', { name: 'Save warehouse' }).click();
+  await expect(page.getByRole('row', { name: /Stores/ })).toBeVisible();
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '0');
+  await checkPage('warehouse ready');
+  await page.goBack();
+  await expect(main.getByText('No articles at this plant')).toBeVisible();
+  await expect(page.locator('#sidebar-group-planning')).toHaveCSS('opacity', '1');
+  await checkPage('empty Stock');
+  await main.getByRole('link', { name: 'New article' }).click();
+  await page.getByLabel('Article number').fill('A-100');
+  await page.getByLabel('Name', { exact: true }).fill('Axle');
+  await page.getByLabel('Stock unit').selectOption({ label: unitOf('PIECE').label });
+  await page.getByRole('button', { name: 'Save article' }).click();
+  await expect(main.getByRole('heading', { name: 'Axle' })).toBeVisible();
+  await open('Stock');
+  const row = main.getByRole('row', { name: /A-100/ });
+  await expect(row).toContainText('Unknown');
+  await checkPage('uncounted article');
+  const search = main.getByRole('searchbox', { name: 'Search articles' });
+  await search.fill('miss');
+  await expect(main.getByText('No matching articles')).toBeVisible();
+  await expect(search).toBeFocused();
+  await page.keyboard.type('ing');
+  await expect(page).toHaveURL(/[?&]q=missing(?:&|$)/);
+  await expect(search).toHaveValue('missing');
+  await expect(main.getByText('No matching articles')).toBeVisible();
+  await checkPage('empty stock search');
+  await main.getByRole('button', { name: 'Show all articles' }).click();
+  await row.getByRole('link').click();
+  await expect(main.getByText('No counts yet')).toBeVisible();
+  await expect(main.getByText('No projected requirements')).toBeVisible();
+  await checkPage('empty count history and requirements');
+  for (const [quantity, reason] of [
+    ['0', 'First count'],
+    ['1234,000001', 'Recount'],
+  ] as const) {
+    await main.getByRole('button', { name: 'Record count' }).click();
+    await dialog.getByLabel('Quantity', { exact: true }).fill(quantity);
+    await dialog.getByLabel('Reason', { exact: true }).fill(reason);
+    await expect(dialog).toHaveCSS('opacity', '1');
+    if (quantity === '0') {
+      await dialog.getByLabel('Quantity', { exact: true }).fill('-1');
+      await dialog.getByRole('button', { name: 'Save count' }).click();
+      const refusal = 'Enter zero or a positive quantity.';
+      await expect(dialog.getByText(refusal)).toBeVisible();
+      await expect(page.locator('#announcer-assertive')).toHaveText(refusal);
+      await checkA11y('Refused negative count');
+      await dialog.getByLabel('Quantity', { exact: true }).fill(quantity);
+    }
+    await checkA11y(`Stock entry ${reason}`);
+    await dialog.getByRole('button', { name: 'Save count' }).click();
+    await expect(main.getByText(reason, { exact: true })).toBeVisible();
+    await expect(main.getByRole('button', { name: 'Record count' })).toBeFocused();
+    await checkPage(reason);
+    await page.reload();
+    await expect(main.getByText(reason, { exact: true })).toBeVisible();
+  }
+  await expect(main.getByRole('row', { name: /First count/ })).toContainText('0 pcs');
+  await expect(main.getByRole('row', { name: /Recount/ })).toContainText('1 234,000001 pcs');
+  await main.getByRole('link', { name: 'Back to Stock' }).click();
+  await expect(row).toContainText('1 234,000001 pcs');
+  await checkPage('reloaded stock');
 });
 
 test('E05-S15 Planning shows missing prerequisites before the first calendar', async ({

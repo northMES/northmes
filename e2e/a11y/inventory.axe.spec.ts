@@ -162,7 +162,7 @@ test.describe('the inventory pages', () => {
     checkA11y,
   }) => {
     const stock = planningLinks.stock({ plant }).href;
-    await signIn(stock);
+    await signIn(withSearch(stock, { preview: 'g1' }));
     await expect(page.getByRole('table', { name: 'Stock of Plant A by article' })).toBeVisible();
     await expect(page.getByRole('note')).toBeVisible();
     await checkA11y('the Stock page');
@@ -175,7 +175,7 @@ test.describe('the inventory pages', () => {
     await expect(page.getByRole('menu')).toHaveCount(0);
 
     await page.setViewportSize({ width: 320, height: 900 });
-    await page.goto(stock);
+    await page.goto(withSearch(stock, { preview: 'g1' }));
     await expect(page.getByRole('list', { name: 'Stock of Plant A by article' })).toBeVisible();
     await checkA11y('the Stock page at 320 px');
     await page.setViewportSize({ width: 1440, height: 900 });
@@ -213,16 +213,28 @@ test.describe('the inventory pages', () => {
     signIn,
     checkA11y,
   }) => {
-    await signIn(planningLinks.stock.article({ plant, articleId: '30-2011' }).href);
+    await signIn(
+      withSearch(planningLinks.stock.article({ plant, articleId: '30-2011' }).href, {
+        preview: 'g1',
+      }),
+    );
     await expect(page.getByRole('heading', { level: 1, name: 'Round bar 36 C45' })).toBeVisible();
     await expect(page.getByRole('figure', { name: /^Falls below zero/ })).toBeVisible();
     await checkA11y('the stock of a material short for a job order');
 
-    await page.goto(planningLinks.stock.article({ plant, articleId: '20-1001' }).href);
+    await page.goto(
+      withSearch(planningLinks.stock.article({ plant, articleId: '20-1001' }).href, {
+        preview: 'g1',
+      }),
+    );
     await expect(page.getByRole('heading', { level: 1, name: 'Bracket L' })).toBeVisible();
     await checkA11y('the stock of a finished article');
 
-    await page.goto(planningLinks.stock.article({ plant, articleId: '99-0000' }).href);
+    await page.goto(
+      withSearch(planningLinks.stock.article({ plant, articleId: '99-0000' }).href, {
+        preview: 'g1',
+      }),
+    );
     await expect(
       page.getByRole('heading', {
         level: 2,

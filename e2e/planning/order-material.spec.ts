@@ -73,13 +73,28 @@ test('edit and retire an operation material on the live order', async ({
   await form
     .getByLabel('Source warehouse')
     .selectOption({ label: 'MAT-A, Materials' }, { timeout: 5000 });
-  await form.getByLabel('Total quantity').fill('2,000001');
+  await form.getByLabel('Total quantity (pcs)').fill('2,000001');
   const note = 'Keep dry\nStack flat\n'.repeat(49).trim();
   await form.getByLabel('Note').fill(note);
   await checkA11y('Add a material total');
   await form.getByRole('button', { name: 'Save material' }).click();
-  await expect(list).toContainText('2,000001 total from MAT-A');
+  await expect(list).toContainText('2,000001 pcs total from MAT-A');
   await expect(operation(1010)).toBeFocused();
+  const orderUrl = page.url();
+  await page.goto(planningLinks.stock({ plant }).href);
+  await page.getByLabel('Warehouse', { exact: true }).selectOption({ label: 'MAT-A, Materials' });
+  await page.getByRole('searchbox', { name: 'Search articles' }).fill('PN-305');
+  await page.getByRole('link', { name: /PN-305/ }).click();
+  const requirements = page.getByRole('table', { name: 'Material requirements' });
+  await expect(requirements.getByRole('row', { name: /MAT-42\.1010/ })).toContainText('2,000001');
+  await expect(requirements).toContainText('Time unconfirmed');
+  await checkA11y('Unplaced operation stock requirement');
+  while (page.url() !== orderUrl) {
+    const current = page.url();
+    await page.goBack();
+    await expect(page).not.toHaveURL(current);
+  }
+  await expect(operation(1010)).toBeVisible();
   const lines = await routeOperation(page, 'OrderMaterialLines', 'planningOrderMaterialLines');
   // Simulate an oversized preview. Read the actual saved line through the paged query.
   let overflow = true;
@@ -136,7 +151,7 @@ test('edit and retire an operation material on the live order', async ({
   await checkA11y('Saved material with unavailable refresh');
   materials('pass');
   await list.getByRole('button', { name: 'Retry' }).click();
-  await expect(list).toContainText('PN-305, 3 total from MAT-A');
+  await expect(list).toContainText('PN-305, 3 pcs total from MAT-A');
   await expect(operation(1010)).toBeFocused();
   await list.getByRole('button', { name: /Retire PN-305/ }).click();
   await expect(form).toHaveCSS('opacity', '1');

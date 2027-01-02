@@ -44,7 +44,12 @@ export {
   lockCustomerForOrder,
 } from './core/customer.service.ts';
 export { planningMachineCodes } from './core/equipment.service.ts';
-export { lockArticleForPlanning, materialCodes } from './core/material-references.ts';
+export {
+  lockArticleForPlanning,
+  lockStockArticle,
+  materialCodes,
+  stockArticles,
+} from './core/material-references.ts';
 export {
   assignmentsForPlanning,
   routingForRelease,

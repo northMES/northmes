@@ -11,7 +11,9 @@ afterEach(cleanup);
 /** An href with a search. */
 function withSearch(href: string, search: Record<string, string>): string {
   const query = new URLSearchParams(search).toString();
-  return query === '' ? href : `${href}?${query}`;
+  return query === ''
+    ? href
+    : `${href.split('?')[0]}?${new URLSearchParams({ preview: 'g1', ...search })}`;
 }
 
 /** The text of each cell of a table's own body rows. */
@@ -28,8 +30,8 @@ function statusLine(): string {
   return document.querySelector('[data-list-status]')?.textContent ?? '';
 }
 
-const stock = planningLinks.stock({ plant }).href;
-const roundBar = planningLinks.stock.article({ plant, articleId: '30-2011' }).href;
+const stock = `${planningLinks.stock({ plant }).href}?preview=g1`;
+const roundBar = `${planningLinks.stock.article({ plant, articleId: '30-2011' }).href}?preview=g1`;
 
 describe('the Stock page of a plant (design #729, ST1 to ST7)', () => {
   it('#729 ST1 lists the articles with stock at the plant, with the lowest projected balance and why it is short', async () => {
@@ -111,7 +113,7 @@ describe('the Stock page of a plant (design #729, ST1 to ST7)', () => {
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Below zero only' }));
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ source: 'plant', below: 1 }),
+      expect(router.state.location.search).toEqual({ source: 'plant', preview: 'g1', below: 1 }),
     );
     expect(bodyRows(table).map((row) => row[0])).toEqual([
       '30-2011Round bar 36 C45',
@@ -143,7 +145,9 @@ describe('the Stock page of a plant (design #729, ST1 to ST7)', () => {
     const table = await screen.findByRole('table', { name: 'Stock of Plant A by article' });
 
     await userEvent.click(within(table).getByRole('button', { name: /^Article/ }));
-    await waitFor(() => expect(router.state.location.search).toEqual({ sort: 'article' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ preview: 'g1', sort: 'article' }),
+    );
     expect(bodyRows(table).map((row) => row[0]?.slice(0, 7))).toEqual([
       '20-1001',
       '20-1002',
@@ -270,7 +274,9 @@ describe('the stock of one article (design #729, SA1 to SA3)', () => {
   });
 
   it('#729 SA1 names the late order that brings a finished article back from below zero', async () => {
-    renderPlanningAt(planningLinks.stock.article({ plant, articleId: '20-1003' }).href);
+    renderPlanningAt(
+      `${planningLinks.stock.article({ plant, articleId: '20-1003' }).href}?preview=g1`,
+    );
     await screen.findByRole('heading', { level: 1, name: 'Gear blank 32' });
 
     expect(screen.getByText('Late order 1003')).toBeTruthy();
@@ -280,7 +286,9 @@ describe('the stock of one article (design #729, SA1 to SA3)', () => {
   });
 
   it('#729 SA3 lists the output and the customer demand of Bracket L, which never goes below zero', async () => {
-    renderPlanningAt(planningLinks.stock.article({ plant, articleId: '20-1001' }).href);
+    renderPlanningAt(
+      `${planningLinks.stock.article({ plant, articleId: '20-1001' }).href}?preview=g1`,
+    );
     const table = await screen.findByRole('table', {
       name: 'Planned movements of Bracket L with the projected balance',
     });
@@ -309,7 +317,9 @@ describe('the stock of one article (design #729, SA1 to SA3)', () => {
   });
 
   it('#729 SA1 says an article does not exist, with the way back to Stock', async () => {
-    renderPlanningAt(planningLinks.stock.article({ plant, articleId: '99-0000' }).href);
+    renderPlanningAt(
+      `${planningLinks.stock.article({ plant, articleId: '99-0000' }).href}?preview=g1`,
+    );
     await screen.findByRole('heading', {
       level: 2,
       name: 'This article has no stock at this plant or does not exist',

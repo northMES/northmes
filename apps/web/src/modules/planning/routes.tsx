@@ -110,19 +110,6 @@ function customerPage(Example: RouteComponent, page: 'list' | 'detail' | 'new') 
   };
   return CustomerPage;
 }
-function exampleScreen(Screen: RouteComponent) {
-  function ExampleOnly() {
-    return useContext(ExamplePlant) ? (
-      <Screen />
-    ) : (
-      <PageFrame title="Page unavailable">
-        <p>This page is available only in the demo plants.</p>
-      </PageFrame>
-    );
-  }
-  ExampleOnly.preload = Screen.preload;
-  return ExampleOnly;
-}
 
 const PlantProductionOrders = lazyRouteComponent(
   () => import('./screens.ts'),
@@ -135,6 +122,31 @@ Orders.preload = async () => {
 };
 function Orders() {
   return usePlanningSearch().source === 'plant' ? <PlantProductionOrders /> : <ProductionOrders />;
+}
+
+const PlantStock = lazyRouteComponent(() => import('./screens.ts'), 'PlantStockScreen');
+function Stock() {
+  const { plant } = useShell();
+  const { search } = useLocation();
+  const examples = useContext(ExamplePlant);
+  if (
+    !Object.hasOwn(search, 'preview') &&
+    (!Object.hasOwn(search, 'source') || search.source === 'plant')
+  )
+    return <PlantStock key={plant} />;
+  if (examples && (search.preview === 'g1' || stockArticleSearch(search).preview))
+    return <Outlet />;
+  return (
+    <PageFrame title="Preview unavailable">
+      <p>
+        This link cannot show example stock here. Recording a live count changes the plant’s stock
+        history.
+      </p>
+      <Link className="text-link underline" to={planningLinks.stock({ plant }).href} search={{}}>
+        Open live Stock
+      </Link>
+    </PageFrame>
+  );
 }
 
 /**
@@ -264,15 +276,16 @@ export function planningRoutes(plantRoute: PlantRoute) {
     path: linkEntry(planningLinks.orders.order.edit).path,
     component: lazyRouteComponent(() => import('./screens.ts'), 'EditOrderScreen'),
   });
-  // The stock of the plant and of one article (design #729), read-only, on the fixture G1.
+  // Only an explicit demo preview reaches the example routes below.
   const stockRoute = createRoute({
     getParentRoute: () => planningRoute,
     path: linkEntry(planningLinks.stock).path,
-    component: exampleScreen(Outlet),
+    component: Stock,
   });
   const stockListRoute = createRoute({
     getParentRoute: () => stockRoute,
     path: '/',
+    staticData: { plantScopedPaging: true },
     validateSearch: (raw: Record<string, unknown>) => urlSearchOfStock(stockSearch(raw)),
     component: lazyRouteComponent(() => import('./screens.ts'), 'StockScreen'),
   });

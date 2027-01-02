@@ -24,6 +24,24 @@ If a request times out, retry with the same ID and scope. For articles, article 
 
 An upsert that matches an existing article number requires `core.article:read` at the request plant or company, even when nothing changes. If an article changes while an upsert waits to write, the server can return `core.version_conflict`. Read the current article and check its status and assignments before submitting the change again.
 
+## Manual warehouse counts
+
+Use the plant header and `planning.stock:read`, `core.article:read` and `core.warehouse:read`. Choose a warehouse from `coreWarehouses`. `planningManualStock(warehouseId: ID!)` lists active articles assigned to this plant, including uncounted articles. Search by article code or name. `planningManualStockItem(warehouseId: ID!, articleId: ID!)` returns one item or null if the article or warehouse is unavailable.
+
+Read `articleId articleCode articleName warehouseId stockUnit quantity countedAt source version`. Before the first count, `version` is 0 and `quantity`, `countedAt` and `source` are null. A recorded zero is `"0.000000"`. When the latest count used a different unit, those three fields are null and the version stays at the latest count.
+
+With `planning.stock:count` as well, call `planningRecordStockCount(input: PlanningRecordStockCountInput!)`. Send `warehouseId`, `articleId`, the current `stockUnit`, `expectedVersion` from the item, a nonnegative `quantity` as decimal text (12 whole digits and six fractional digits at most) and a `reason` of 1 to 500 characters. Enter the physical total. The server records the user and time. On `core.version_conflict`, reload the item and check the quantity and unit before submitting again.
+
+`planningStockCountHistory(warehouseId: ID!, articleId: ID!)` returns observations in descending version order. Select `id version quantity stockUnit countedAt reason source`. Counts have source `manual` and stay separate from ERP data. Both connections support `first` and `after`, `last` and `before`, `pageInfo` and `totalCount`. Moving a warehouse to another plant leaves its earlier observations at the original plant.
+
+### Projected material requirements
+
+`planningStockRequirements(warehouseId: ID!, articleId: ID!)` also requires `planning.productionOrder:read`. Page through `edges { node { id orderId orderNumber operationId operationNumber quantity stockUnit requiredAt } }`. Each active line appears once for a released operation whose jobs are all planned. The quantity is for the whole operation, including splits. `requiredAt` is the earliest saved setup start, or null until all jobs are placed. A null `stockUnit` means the line predates unit recording.
+
+These are planned requirements. They do not confirm a reservation, issue, receipt or available balance. Keep lines with an unknown or different unit separate from the count. Operations with started jobs are excluded because their remaining requirements are unknown.
+
+Editing a material for the same article keeps its recorded unit, including an unknown unit. To use the article's current unit, remove the line and add it again with the quantity in that unit.
+
 ## Customer orders and supply
 
 On a production order, query `planningProductionOrderDemands(productionOrderId: $id)`. Each active link gives the customer ID, order number, line number and allocated quantity. Resolve the buyer with `planningCustomerOrder(id: $customerOrderId) { customer { code name } }`. On a line, filter the same connection by `customerOrderLineId` to find the supplying production orders at this plant.
@@ -45,7 +63,9 @@ Each change increments the production order version and the line version in the 
 
 `planningOrderMaterials(orderId: ID!)` returns a connection of released operations in sequence order, with the operation ID breaking ties. It requires `planning.productionOrder:read`, `core.article:read` and `core.warehouse:read` at the request plant. A line's `quantity` is decimal text for the whole order.
 
-Read operations from `edges { node { id version displayNumber editable } }`. Pass the operation ID to `planningOrderMaterialLines(operationId: ID!)` to read its active lines in ID order. This connection requires the same three permissions. Select `edges { node { id articleId articleCode sourceWarehouseId warehouseCode quantity note } }`.
+Read operations from `edges { node { id version displayNumber editable } }`. Pass the operation ID to `planningOrderMaterialLines(operationId: ID!)` to read its active lines in ID order. This connection requires the same three permissions. Select `edges { node { id articleId articleCode sourceWarehouseId warehouseCode quantity stockUnit note } }`.
+
+Both nested and paged lines return the stored `stockUnit`. Edits that keep the article retain that unit. When `stockUnit` is null, only the note can change. Send the original article, warehouse and quantity with the note. Other edits fail with `planning.material_unit_unknown`. To use the current article unit, retire the line and add a new one.
 
 Page each connection separately. Request `pageInfo { hasNextPage endCursor hasPreviousPage startCursor }` and pass `endCursor` as `after` for the next page or `startCursor` as `before` for the previous page. Pages default to 25 rows. Use `first` for forward paging or `last` for backward paging, from 1 to 100. Adding, editing or retiring a line keeps the operation in the same position.
 
@@ -54,6 +74,10 @@ The optional nested field `lines(first: 100)` on an operation returns all active
 To load a mixed page of operations, select `hasMaterials` and `lines(first: 25, preview: true)`. An empty operation returns `[]`. An operation with more than 25 lines returns `null` for `lines` so you can page it separately without losing the other results.
 
 `planningChangeOrderMaterial` also requires `planning.productionOrder:update`. Send the operation's `id` and `expectedVersion` on every change. To add a line, send `articleId`, `sourceWarehouseId`, a positive `quantity` with up to 12 whole digits and six decimal places, and an optional `note`. To replace a line, include its `materialId`. Omit the note to clear it. To retire a line, send `materialId` and `retire: true` without the material fields. Read the operation again after saving to get current line IDs and the next version.
+
+When adding a line or switching articles, send the article's `stockUnit` shown during entry as `expectedStockUnit`. If it is missing or has changed, `planning.material_unit_changed` leaves the operation and its lines unchanged. Reload the article and confirm the quantity in the current unit before retrying. Do not retry with the new unit alone.
+
+Omit `expectedStockUnit` when keeping the same article or retiring a line. Same-article edits keep the line's original unit. If that unit is unknown, only the note can change. To use the article's current unit, retire the line and add it again.
 
 ## Production order deadlines
 

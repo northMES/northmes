@@ -513,7 +513,7 @@ describe('planningReleaseProductionOrder', () => {
     expect(
       (await client.send(releaseMutation, { input: { id: orderId, expectedVersion: 1 } })).errors,
     ).toBeUndefined();
-    const query = `query($orderId:ID!,$after:String){planningOrderMaterials(orderId:$orderId,first:100,after:$after){pageInfo{endCursor hasNextPage hasPreviousPage} edges{node{id version displayNumber editable lines{id articleId sourceWarehouseId quantity note}}}}}`;
+    const query = `query($orderId:ID!,$after:String){planningOrderMaterials(orderId:$orderId,first:100,after:$after){pageInfo{endCursor hasNextPage hasPreviousPage} edges{node{id version displayNumber editable lines{id articleId sourceWarehouseId quantity stockUnit note}}}}}`;
     const mutation = `mutation($input:PlanningChangeOrderMaterialInput!){planningChangeOrderMaterial(input:$input){id version}}`;
     const read = (after?: string) => client.send(query, { orderId, after });
     const initial = await read();
@@ -532,6 +532,7 @@ describe('planningReleaseProductionOrder', () => {
       id,
       expectedVersion: 1,
       articleId,
+      expectedStockUnit: 'PIECE',
       sourceWarehouseId,
       quantity: '2.000001',
       note: '  Cut  ',
@@ -555,6 +556,255 @@ describe('planningReleaseProductionOrder', () => {
       sibling,
     };
   }
+
+  it('E06-S07 requires the displayed unit on adds and article changes and rolls back stale edits', async () => {
+    const { input, mutation, client, read, plant, company } = await materialFixture();
+    const replacement = await givenArticle(db.ownerUrl, {
+      code: 'ROLL',
+      name: 'Paper',
+      plants: [plant],
+    });
+    const change = (fields: Record<string, unknown>) =>
+      client.send(mutation, { input: { ...input, ...fields } });
+    const expectRefusal = async (fields: Record<string, unknown>) => {
+      for (const expectedStockUnit of [undefined, 'PIECE']) {
+        expect(
+          (await change({ ...fields, expectedStockUnit })).errors?.[0]?.extensions?.errorCode,
+        ).toBe('planning.material_unit_changed');
+      }
+    };
+    await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, (tx) =>
+      tx.query("update core.article set stock_unit='METRE' where id=$1", [replacement]),
+    );
+    await expectRefusal({ articleId: replacement });
+    expect((await change({})).errors).toBeUndefined();
+    const materialId = materialNodes(await read())[0]?.lines[0]?.id;
+    expect(materialId).toBeDefined();
+    const edit = { materialId, expectedVersion: 2, articleId: replacement };
+    await expectRefusal(edit);
+    expect(materialNodes(await read())[0]).toMatchObject({
+      version: 2,
+      lines: [{ id: materialId, articleId: input.articleId }],
+    });
+    expect((await change({ ...edit, expectedStockUnit: 'METRE' })).errors).toBeUndefined();
+    expect(materialNodes(await read())[0]).toMatchObject({
+      version: 3,
+      lines: [{ articleId: replacement, stockUnit: 'METRE' }],
+    });
+  });
+
+  it.each(['PIECE', null])(
+    'E06-S07 keeps the original material unit %s on a note edit until removal and re-addition',
+    async (stockUnit) => {
+      const { input, mutation, client, read, plant, company, orderId } = await materialFixture();
+      const materialId = randomUUID();
+      await db.command({ ...fixtureAt(plant), scopes: [company, plant] }, async (tx) => {
+        await tx.query(
+          `insert into planning.production_order_material
+      (id,scope_id,production_order_operation_id,article_id,source_warehouse_id,quantity,created_by,stock_unit)
+      values ($1,$2,$3,$4,$5,$6,uuidv7(),$7)`,
+          [
+            materialId,
+            plant,
+            input.id,
+            input.articleId,
+            input.sourceWarehouseId,
+            input.quantity,
+            stockUnit,
+          ],
+        );
+        await tx.query("update core.article set stock_unit='METRE' where id=$1", [input.articleId]);
+      });
+      const viewer = await clientAt(plant);
+      const readUnits = () =>
+        client.send(
+          `query($id:ID!,$orderId:ID!){
+        planningOrderMaterials(orderId:$orderId){edges{node{lines(first:25,preview:true){stockUnit}}}}
+        planningOrderMaterialLines(operationId:$id){edges{node{stockUnit}}}
+      }`,
+          { id: input.id, orderId },
+        );
+      expect((await readUnits()).data).toEqual({
+        planningOrderMaterials: {
+          edges: [{ node: { lines: [{ stockUnit }] } }, { node: { lines: [] } }],
+        },
+        planningOrderMaterialLines: { edges: [{ node: { stockUnit } }] },
+      });
+      const lines = async () =>
+        (
+          await viewer.send(
+            `query($w:ID!,$a:ID!){
+      planningStockRequirements(warehouseId:$w,articleId:$a){edges{node{quantity stockUnit}}}
+    }`,
+            { w: input.sourceWarehouseId, a: input.articleId },
+          )
+        ).data?.planningStockRequirements;
+      if (stockUnit === null) {
+        for (const change of [
+          { quantity: '2.000002' },
+          { articleId: randomUUID() },
+          { sourceWarehouseId: randomUUID() },
+        ]) {
+          const refused = await client.send(mutation, {
+            input: { ...input, materialId, ...change },
+          });
+          expect(refused.errors?.[0]?.extensions?.errorCode).toBe('planning.material_unit_unknown');
+        }
+      }
+      expect(
+        (
+          await client.send(mutation, {
+            input: { ...input, expectedStockUnit: undefined, materialId, note: 'Updated note' },
+          })
+        ).errors,
+      ).toBeUndefined();
+      expect(await lines()).toEqual({ edges: [{ node: { quantity: '2.000001', stockUnit } }] });
+      const replacement = materialNodes(await read())[0]?.lines[0]?.id;
+      expect(
+        (
+          await client.send(mutation, {
+            input: { id: input.id, materialId: replacement, expectedVersion: 2, retire: true },
+          })
+        ).errors,
+      ).toBeUndefined();
+      expect(
+        (
+          await client.send(mutation, {
+            input: { ...input, expectedStockUnit: 'METRE', quantity: '7', expectedVersion: 3 },
+          })
+        ).errors,
+      ).toBeUndefined();
+      expect(await lines()).toEqual({
+        edges: [{ node: { quantity: '7.000000', stockUnit: 'METRE' } }],
+      });
+    },
+  );
+
+  it('E06-S07 exposes unstarted requirements once per material without treating them as actual stock', async () => {
+    const { input, client, mutation, plant, outside, orderId, second, slug } =
+      await materialFixture();
+    const query = `query($warehouseId:ID!,$articleId:ID!){
+      planningStockRequirements(warehouseId:$warehouseId,articleId:$articleId){
+        totalCount edges{node{id orderId orderNumber operationId operationNumber stockUnit quantity requiredAt}}
+      }
+    }`;
+    const args = { warehouseId: input.sourceWarehouseId, articleId: input.articleId };
+    expect((await client.send(query, args)).errors?.[0]?.extensions?.errorCode).toBe(
+      'core.forbidden',
+    );
+    if (!testApp) throw new Error('Missing app');
+    const { authorization } = await signIn(testApp.app, db.ownerUrl, [
+      {
+        scopeId: plant,
+        permissions: ['core.article:read', 'core.warehouse:read', 'planning.stock:read'],
+      },
+    ]);
+    const stockReader = gqlClient(await testApp.app.getUrl(), {
+      headers: { authorization, 'x-northmes-plant': slug },
+    });
+    expect((await stockReader.send(query, args)).errors?.[0]?.extensions?.errorCode).toBe(
+      'core.forbidden',
+    );
+    const reader = await clientAt(plant);
+    expect((await client.send(mutation, { input })).errors).toBeUndefined();
+    await db.command(fixtureAt(plant), async (tx) => {
+      await tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,split_number) values($1,$2,1,2)`,
+        [plant, input.id],
+      );
+      await tx.query(
+        `insert into planning.production_order_material
+        (scope_id,production_order_operation_id,article_id,source_warehouse_id,quantity,created_by)
+        values ($1,$2,$3,$4,3,uuidv7())`,
+        [plant, second.id, input.articleId, input.sourceWarehouseId],
+      );
+    });
+    expect(await outside.send(query, args)).toMatchObject({
+      data: { planningStockRequirements: { totalCount: 0, edges: [] } },
+    });
+    expect(await reader.send(query, args)).toMatchObject({
+      data: {
+        planningStockRequirements: {
+          totalCount: 2,
+          edges: [
+            {
+              node: {
+                orderId,
+                orderNumber: 'M40',
+                operationId: input.id,
+                operationNumber: 'M40.10',
+                quantity: '2.000001',
+                stockUnit: 'PIECE',
+                requiredAt: null,
+              },
+            },
+            {
+              node: {
+                operationId: second.id,
+                quantity: '3.000000',
+                stockUnit: null,
+                requiredAt: null,
+              },
+            },
+          ],
+        },
+      },
+    });
+    const equipmentId = randomUUID();
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `with grp as (
+        insert into core.equipment_group(company_id,scope_id,scope_span,code,name,color,color_from)
+        select company_id,id,span,'G','Saws','palette-1','set' from core.scope where id=$1
+        returning id,scope_id,scope_span,company_id
+      ) insert into core.equipment(id,company_id,scope_id,scope_span,code,name,equipment_group_id)
+        select $2,company_id,scope_id,scope_span,'S','Saw',id from grp`,
+        [plant, equipmentId],
+      ),
+    );
+    const place = (splitNumber: number | null) =>
+      db.command(fixtureAt(plant), (tx) =>
+        tx.query(
+          `update planning.job_order set equipment_id=$1,
+        setup_start_at=case when split_number=2 then timestamptz '2027-02-01 08:00Z' else timestamptz '2027-02-01 09:00Z' end,
+        run_start_at='2027-02-01 09:00Z',end_at='2027-02-01 10:00Z',
+        cycle_time_entry_value=600,cycle_time_entry_unit='SECOND',cycle_time_s=600,
+        pieces_per_cycle=1,cycles_per_piece=1,retool_time_s=0,fixed_time_s=0,planning_factor=1,planned_run_s=3600
+        where production_order_operation_id=$2 and split_number is not distinct from $3`,
+          [equipmentId, input.id, splitNumber],
+        ),
+      );
+    expect((await place(null)).rowCount).toBe(1);
+    expect((await reader.send(query, args)).data?.planningStockRequirements).toMatchObject({
+      totalCount: 2,
+      edges: [
+        { node: { operationId: input.id, requiredAt: null } },
+        { node: { operationId: second.id, requiredAt: null } },
+      ],
+    });
+    expect((await place(2)).rowCount).toBe(1);
+    expect(await reader.send(query, args)).toMatchObject({
+      data: {
+        planningStockRequirements: {
+          edges: [
+            { node: { operationId: input.id, requiredAt: '2027-02-01T08:00:00.000Z' } },
+            { node: { requiredAt: null } },
+          ],
+        },
+      },
+    });
+    await db.command(fixtureAt(plant), (tx) =>
+      tx.query(
+        `insert into planning.job_order(scope_id,production_order_operation_id,quantity,status) values($1,$2,1,'active')`,
+        [plant, input.id],
+      ),
+    );
+    expect(await reader.send(query, args)).toMatchObject({
+      data: {
+        planningStockRequirements: { totalCount: 1, edges: [{ node: { operationId: second.id } }] },
+      },
+    });
+  });
 
   it('keeps the 101st released operation editable across cursor reads and changes', async () => {
     const { initial, read, input, client, mutation } = await materialFixture(true);
@@ -754,6 +1004,7 @@ describe('planningReleaseProductionOrder', () => {
     'warehouse remap',
     'warehouse archive',
     'article archive',
+    'article unit change',
     'plant unassignment',
     'removal of all plants',
   ])('waits for a concurrent %s and validates the committed reference', async (kind) => {
@@ -771,6 +1022,8 @@ describe('planningReleaseProductionOrder', () => {
     const { pending } = await db.command(scope, async (tx) => {
       if (kind === 'article archive')
         await tx.query('update core.article set archived_at=now() where id=$1', [input.articleId]);
+      else if (kind === 'article unit change')
+        await tx.query("update core.article set stock_unit='METRE' where id=$1", [input.articleId]);
       else if (kind === 'plant unassignment')
         await tx.query('delete from core.article_plant where article_id=$1', [input.articleId]);
       else if (kind === 'removal of all plants')
@@ -790,6 +1043,8 @@ describe('planningReleaseProductionOrder', () => {
     });
     const error = (await pending).errors?.[0]?.extensions;
     if (kind.startsWith('warehouse')) expect(error?.code).toBe('BAD_USER_INPUT');
+    else if (kind === 'article unit change')
+      expect(error?.errorCode).toBe('planning.material_unit_changed');
     else expect(error?.errorCode).toBe('core.article_not_assigned');
     expect(materialNodes(await read())).toMatchObject([{ version: 1, lines: [] }, { lines: [] }]);
   });
@@ -834,6 +1089,7 @@ describe('planningReleaseProductionOrder', () => {
     for (const invalid of [
       { sourceWarehouseId: sibling },
       { articleId: unassigned },
+      { expectedStockUnit: 'BOX' },
       { quantity: '0' },
       { quantity: '1.0000001' },
     ]) {

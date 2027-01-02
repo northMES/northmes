@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { CombinedGraphQLErrors } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
+import { type StockUnitCode, unitOf } from '@northmes/contracts';
 import { formatNumber, type Presentation, parseQuantity } from '@northmes/contracts/format';
 import { changeOrderMaterial } from '@northmes/planning-contracts';
 import { usePresentation } from '@northmes/ui';
@@ -41,13 +42,16 @@ type Action = {
 };
 
 type OpenAction = Action & { presentation: Presentation };
-type Choice = { value: string; label: string };
+type Choice = { value: string; label: string; stockUnit?: StockUnitCode };
 function options(
   selected: Choice | undefined,
-  edges: readonly { node: { id: string; code: string; name: string } }[] = [],
+  edges: readonly {
+    node: { id: string; code: string; name: string; stockUnit?: StockUnitCode };
+  }[] = [],
 ) {
-  const choices = edges.map(({ node }) => ({
+  const choices: Choice[] = edges.map(({ node }) => ({
     value: node.id,
+    ...(node.stockUnit && { stockUnit: node.stockUnit }),
     label: `${node.code}, ${node.name}`,
   }));
   if (selected && !choices.some((option) => option.value === selected.value))
@@ -131,6 +135,8 @@ function ChoicePages({
   );
 }
 
+const unknownUnitAdvice =
+  'Only the note can change because the original unit is unknown. To change the quantity, article or warehouse, retire the material and add it again.';
 function saveAdvice(error: unknown) {
   const uncertain =
     'Could not confirm the change. Reload the order to check the operation and its materials before trying again.';
@@ -143,6 +149,10 @@ function saveAdvice(error: unknown) {
       return 'Choose an active article assigned to this plant.';
     case 'planning.material_started':
       return 'Only unstarted operations on released orders accept material changes. Check the operation status.';
+    case 'planning.material_unit_unknown':
+      return unknownUnitAdvice;
+    case 'planning.material_unit_changed':
+      return 'The article’s stock unit changed. Reload the order and confirm the quantity in the current stock unit before saving.';
     case 'core.version_conflict':
       return 'The operation changed. Reload the order before trying again.';
     case 'core.forbidden':
@@ -172,6 +182,7 @@ function MaterialForm({
   setBusy: (value: boolean) => void;
 }) {
   const { operation, line, retire, onSaved, presentation } = action;
+  const noteOnly = line?.stockUnit === null;
   const article = useChoiceSearch();
   const warehouse = useChoiceSearch();
   const [selectedArticle, setArticleChoice] = useState<Choice | undefined>(
@@ -192,15 +203,17 @@ function MaterialForm({
       warehouseAfter: warehouse.after,
     },
     fetchPolicy: 'no-cache',
-    skip: !!retire,
+    skip: !!retire || noteOnly,
   });
   const [save] = useMutation(ChangeOrderMaterial);
   const articles = options(selectedArticle, data?.coreArticles.edges);
   const warehouses = options(selectedWarehouse, data?.coreWarehouses.edges);
+  const sameArticle = line && line.articleId === selectedArticle?.value;
+  const unit = sameArticle ? line.stockUnit : selectedArticle?.stockUnit;
   async function submit(form: FormData) {
     if (busy) return;
     let quantity: string | undefined;
-    if (!retire) {
+    if (!retire && !noteOnly) {
       try {
         quantity = parseQuantity(String(form.get('quantity')), presentation);
       } catch (error) {
@@ -214,9 +227,10 @@ function MaterialForm({
         ? { retire: true, materialId: line?.id }
         : {
             materialId: line?.id,
-            articleId: form.get('articleId'),
-            sourceWarehouseId: form.get('sourceWarehouseId'),
-            quantity,
+            articleId: noteOnly ? line.articleId : form.get('articleId'),
+            expectedStockUnit: sameArticle ? undefined : unit,
+            sourceWarehouseId: noteOnly ? line.sourceWarehouseId : form.get('sourceWarehouseId'),
+            quantity: noteOnly ? line.quantity : quantity,
             note: form.get('note') || undefined,
           },
     );
@@ -260,7 +274,16 @@ function MaterialForm({
         void submit(new FormData(event.currentTarget));
       }}
     >
-      {!retire && (
+      {!retire && noteOnly && (
+        <>
+          <p>
+            {formatNumber(line.quantity, presentation)} (unit unknown) total from{' '}
+            {line.warehouseCode ?? 'warehouse unavailable'}
+          </p>
+          <p>{unknownUnitAdvice}</p>
+        </>
+      )}
+      {!retire && !noteOnly && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField
@@ -339,24 +362,26 @@ function MaterialForm({
             </MaterialStatus>
           )}
           <TextField
-            label="Total quantity"
+            label={unit ? `Total quantity (${unitOf(unit).symbol})` : 'Total quantity'}
             name="quantity"
             required
             disabled={busy}
             inputMode="decimal"
             defaultValue={line ? formatNumber(line.quantity, presentation) : ''}
-            hint={`Use the article’s stock unit and up to six decimal places, for example ${formatNumber('1234.5', presentation)}.`}
-          />
-          <TextareaField
-            label="Note"
-            rows={3}
-            optional
-            name="note"
-            maxLength={1000}
-            disabled={busy}
-            defaultValue={line?.note ?? ''}
+            hint={`${sameArticle ? 'This line keeps its original unit. To use the current article unit, retire the line and add it again. ' : ''}Use up to six decimal places, for example ${formatNumber('1234.5', presentation)}.`}
           />
         </>
+      )}
+      {!retire && (
+        <TextareaField
+          label="Note"
+          rows={3}
+          optional
+          name="note"
+          maxLength={1000}
+          disabled={busy}
+          defaultValue={line?.note ?? ''}
+        />
       )}
       {invalid && <MaterialError message={invalid} />}
       {failure && <MaterialError message={failure} />}
@@ -434,7 +459,8 @@ function MaterialLines({ operation, onSaved, edit }: Action & { edit: boolean })
             <li key={line.id} className="flex flex-wrap items-center gap-2 py-1">
               <span>
                 {line.articleCode ?? 'Article unavailable'},{' '}
-                {formatNumber(line.quantity, presentation)} total from{' '}
+                {formatNumber(line.quantity, presentation)}{' '}
+                {line.stockUnit ? unitOf(line.stockUnit).symbol : '(unit unknown)'} total from{' '}
                 {line.warehouseCode ?? 'warehouse unavailable'}
               </span>
               {line.note && <span className="whitespace-pre-wrap break-all">{line.note}</span>}
@@ -504,7 +530,9 @@ function MaterialAction(props: Action) {
           <DialogDescription>
             {retire
               ? 'This removes the line from the operation and keeps its history.'
-              : 'Enter the total consumed for the whole order. This does not move stock.'}
+              : line?.stockUnit === null
+                ? 'Edit the instructions for this material.'
+                : 'Enter the total consumed for the whole order. This does not move stock.'}
           </DialogDescription>
         </DialogHeader>
         {action && (

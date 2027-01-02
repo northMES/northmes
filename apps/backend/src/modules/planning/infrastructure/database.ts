@@ -31,6 +31,18 @@ export interface ProductionOrderTable {
  * hand until generated types arrive (ADR 0006), so they change with every planning migration.
  */
 export interface PlanningDatabase {
+  'planning.stock_count': {
+    id: Generated<string>;
+    scope_id: string;
+    warehouse_id: string;
+    article_id: string;
+    version: number;
+    quantity: string;
+    stock_unit: StockUnitCode;
+    reason: string;
+    counted_by: string;
+    counted_at: Generated<Date>;
+  };
   'planning.demand_detail': {
     id: string;
     scope_id: string;
@@ -135,6 +147,7 @@ export interface PlanningDatabase {
     revision: Generated<string>;
   };
   'planning.production_order_material': {
+    stock_unit: StockUnitCode | null;
     created_by: string;
     created_at: Generated<Date>;
     retired_by: string | null;

@@ -93,6 +93,21 @@ Choose **Edit** to replace or clear the override. **Remove** takes the tool off 
 
 An article number that another article of the company has is refused. When a save fails, the summary at the top lists every field to fix, and the form keeps what you typed.
 
+## Count stock at a warehouse
+
+Open **Planning > Stock**. You need read access to stock, warehouses and articles at the plant. If the list is empty, [map a warehouse](/use/companies-and-plants#manage-warehouses) and assign an active article to the plant.
+
+1. Select the warehouse. Search by article number or name and open the article.
+2. Check the warehouse and unit. **Unknown** means there is no count in the current unit. A recorded zero means the warehouse was empty when counted.
+3. With `planning.stock:count`, choose **Record count**. Enter the full quantity in the unit shown, using the number format in the example. You can enter up to six decimal places. Give a reason and choose **Save count**.
+4. Check **Count history** for the quantity, original unit, server time and reason. Correct mistakes by recording a new count. If another count or a unit change prevents a save, choose **Reload stock** and check the history before counting again.
+
+With production order read access, **Projected requirements** shows each material line once for unstarted operations, even when jobs are split. Times use the saved schedule in plant time. An unplaced job leaves the time unconfirmed. Keep unknown and different units separate. Requirements do not reserve stock or confirm how much is available.
+
+**Above last count** means that one requirement exceeds the last manual count in the same warehouse and unit. Check the count date and other requirements before making a promise. Several smaller requirements can exceed the count together.
+
+Demo plants also offer **View demo stock**. This read-only preview shows example ERP data. Open **Stock** from the sidebar to return to live counts.
+
 ## Edit an article
 
 Select **Edit** on the article's page, change the fields, and select **Save article**. The same fields as on New article apply, and **Plants** shows to a user who may assign articles to plants.

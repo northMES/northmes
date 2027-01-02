@@ -12,7 +12,7 @@ if (false) {
     query OrderMaterialLines($operationId:ID!, $after:String, $before:String){
       planningOrderMaterialLines(operationId:$operationId,after:$after,before:$before){
         pageInfo { startCursor endCursor hasNextPage hasPreviousPage }
-        edges { node { id articleId articleCode sourceWarehouseId warehouseCode quantity note } }
+        edges { node { id articleId articleCode sourceWarehouseId warehouseCode quantity stockUnit note } }
       }
     }
   `;

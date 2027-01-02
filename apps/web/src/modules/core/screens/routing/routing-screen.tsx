@@ -437,6 +437,7 @@ export function RoutingScreen() {
             <span className="font-mono">{routing.articleNumber}</span>
             <Link
               to={planningLinks.stock.article({ plant, articleId: routing.articleNumber }).href}
+              search={{ preview: 'g1' }}
               className="text-link underline underline-offset-2 hover:no-underline"
             >
               Show stock

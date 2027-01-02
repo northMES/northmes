@@ -318,7 +318,17 @@ describe('the shell', () => {
       {
         CoreCompanies: demoCompanies,
         CoreViewer: () =>
-          viewer(['core.tool:read', 'core.customer:read', 'planning.customerOrder:read'], []),
+          viewer(
+            [
+              'core.tool:read',
+              'core.customer:read',
+              'core.warehouse:read',
+              'core.article:read',
+              'planning.stock:read',
+              'planning.customerOrder:read',
+            ],
+            [],
+          ),
       },
       demoCompanies,
     );

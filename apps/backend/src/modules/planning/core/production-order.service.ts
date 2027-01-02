@@ -197,6 +197,7 @@ export class ProductionOrderService {
               'id',
               'article_id as articleId',
               'source_warehouse_id as sourceWarehouseId',
+              'stock_unit as stockUnit',
               'quantity',
               'note',
             ])
@@ -254,12 +255,13 @@ export class ProductionOrderService {
             id: string;
             articleId: string;
             sourceWarehouseId: string;
+            stockUnit: StockUnitCode | null;
             quantity: string;
             note: string | null;
           }[];
         }>`select op.id,op.version, array(
         select jsonb_build_object('id',m.id,'articleId',m.article_id,
-          'sourceWarehouseId',m.source_warehouse_id,'quantity',m.quantity::text,'note',m.note)
+          'sourceWarehouseId',m.source_warehouse_id,'quantity',m.quantity::text,'stockUnit',m.stock_unit,'note',m.note)
         from planning.production_order_material m
         where m.production_order_operation_id=op.id and m.retired_at is null
         order by m.id limit ${first + 1}
