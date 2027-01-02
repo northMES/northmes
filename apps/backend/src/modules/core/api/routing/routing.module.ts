@@ -12,6 +12,7 @@ import { CreateRoutingOperation } from './mutations/create-routing-operation.mut
 import { RemoveOperationTool } from './mutations/remove-operation-tool.mutation.ts';
 import { UpdateOperationTool } from './mutations/update-operation-tool.mutation.ts';
 import { UpdateRoutingOperation } from './mutations/update-routing-operation.mutation.ts';
+import { machineOperationList } from './queries/machine-operation.list.ts';
 import { operationEquipmentList } from './queries/operation-equipment.list.ts';
 import { operationToolList } from './queries/operation-tool.list.ts';
 import { routingList } from './queries/routing.list.ts';
@@ -23,6 +24,7 @@ import { routingOperationList } from './queries/routing-operation.list.ts';
   providers: [
     RoutingQueryResolver,
     routingList.ConnectionResolver,
+    machineOperationList.ConnectionResolver,
     RoutingOperationFieldResolver,
     OperationEquipmentFieldResolver,
     operationEquipmentList.ConnectionResolver,

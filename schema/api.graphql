@@ -2123,6 +2123,11 @@ Equipment of a plant, something that runs operations or is measured: usually a m
 """
 type Equipment {
   """
+  Active routing operations allowed here, or null without article and routing read access.
+  """
+  allowedOperationCount: Int
+
+  """
   When the machine was archived, or null while it is active. An archived machine is hidden from coreEquipmentList unless includeArchived is true, and keeps its code.
   """
   archivedAt: DateTime
@@ -2771,6 +2776,73 @@ type MachineAvailability {
 
   """Disjoint windows in start order."""
   windows: [AvailabilityWindow!]!
+}
+
+"""A local machine assignment on an active article routing."""
+type MachineOperation {
+  """Article code."""
+  articleNumber: String!
+
+  """Machine id."""
+  equipmentId: ID!
+
+  """Local machine assignment id."""
+  id: ID!
+
+  """Whether this machine is the default for the operation."""
+  isDefault: Boolean!
+
+  """Operation name."""
+  name: String!
+
+  """Operation number."""
+  operationNumber: Int!
+
+  """Shared routing operation id."""
+  routingOperationId: ID!
+}
+
+"""
+One page of the MachineOperation list, with keyset paging over opaque cursors.
+"""
+type MachineOperationConnection {
+  """The items of the page in the list's order."""
+  edges: [MachineOperationEdge!]!
+
+  """Where the page sits in the list."""
+  pageInfo: PageInfo!
+
+  """
+  How many items the list holds with the same search and filters, across all pages.
+  """
+  totalCount: Int!
+}
+
+"""One MachineOperation of a page, with its cursor."""
+type MachineOperationEdge {
+  """The cursor of this item, for after or before."""
+  cursor: String!
+
+  """The MachineOperation."""
+  node: MachineOperation!
+}
+
+"""One entry of the MachineOperation list's orderBy."""
+input MachineOperationOrderBy {
+  """The direction to sort in, ascending by default."""
+  direction: SortDirection = ASC
+
+  """The field to sort by."""
+  field: MachineOperationSortField!
+}
+
+"""The fields the MachineOperation list sorts by."""
+enum MachineOperationSortField {
+  """Sorts by name."""
+  NAME
+
+  """Sorts by operation."""
+  OPERATION
 }
 
 """The version of a released operation after a material change."""
@@ -4974,6 +5046,42 @@ type Query {
     """
     companyId: ID
   ): [IntegrationToken!]!
+
+  """
+  Operations allowed on this machine at this plant. Needs core.routing:read, core.article:read and core.equipment:read.
+  """
+  coreMachineOperations(
+    """
+    Reads the items after this cursor, such as the endCursor of the previous page.
+    """
+    after: String
+
+    """
+    Reads the items before this cursor, such as the startCursor of the next page. Not together with after.
+    """
+    before: String
+
+    """The machine to inspect."""
+    equipmentId: ID!
+
+    """
+    How many items to read forward, from 1 to 100. Ignored when last or before is given.
+    """
+    first: Int = 25
+
+    """
+    How many items to read backward, from 1 to 100, 25 when only before is given.
+    """
+    last: Int
+
+    """The order of the list, at most 3 entries; the id breaks ties."""
+    orderBy: [MachineOperationOrderBy!]
+
+    """
+    Only the items whose text contains this, ignoring case; at most 100 characters.
+    """
+    search: String
+  ): MachineOperationConnection!
 
   """
   Active machines allowed for this operation at this plant. Needs core.routing:read and core.equipment:read.

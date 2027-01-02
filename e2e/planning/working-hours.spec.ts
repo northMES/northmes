@@ -89,6 +89,9 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   const machine = uniqueCode('CNC');
   await newGroup(page, plant, { code: group, name: 'Milling', scope: /^Plant A$/ });
   await newMachine(page, plant, { code: machine, name: 'Mill', group: `Milling (${group})` });
+  const machineUrl = page.url();
+  await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
+  await checkA11y('Machine on the default calendar');
   await page.goto(url);
   await page.getByRole('button', { name: 'New calendar' }).click();
   await page.getByLabel('Calendar name').fill('Nights');
@@ -122,6 +125,18 @@ test('maintain shifts and breaks without rewriting a frozen calendar', async ({
   await choose.selectOption({ label: `${machine}, Mill` });
   await expect(main.getByText('Current calendar: Nights')).toBeVisible();
   await checkA11y('Assigned machine calendar');
+  await page.goto(machineUrl);
+  await page.getByRole('link', { name: 'Milling', exact: true }).press('Enter');
+  const nights = page.getByRole('link', { name: 'Nights', exact: true });
+  await expect(nights).toBeVisible();
+  await checkA11y('Equipment group with a machine calendar');
+  await nights.press('Enter');
+  await expect(page.getByRole('region', { name: 'From 2020-01-07' })).toContainText(
+    '21:00 to 05:00',
+  );
+  await checkA11y('Calendar from a machine group');
+  await page.goto(url);
+  await choose.selectOption({ label: `${machine}, Mill` });
   await calendar.selectOption({ value: '' });
   await assign.click();
   await expect(main.getByText(`Current calendar: Plant default (${name})`)).toBeVisible();

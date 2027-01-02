@@ -2,8 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type ScopedDatabase } from '@northmes/sdk/data';
-import { sql } from 'kysely';
+import { type InferResult, sql, type Transaction } from 'kysely';
 import { z } from 'zod';
+import {
+  type MachineOperationArgs,
+  machineOperationList,
+} from '../api/routing/queries/machine-operation.list.ts';
 import {
   type EquipmentArgs,
   operationEquipmentList,
@@ -15,6 +19,7 @@ import {
   routingOperationList,
 } from '../api/routing/queries/routing-operation.list.ts';
 import type { CoreDatabase } from '../infrastructure/database.ts';
+import { can } from './access/access.ts';
 import { requestScope } from './access/request-scope.ts';
 import {
   assignedArticles,
@@ -27,6 +32,75 @@ import {
 @Injectable()
 export class RoutingService {
   constructor(@Inject(DATABASE) private readonly db: ScopedDatabase<CoreDatabase>) {}
+
+  machineOperations(id: string, args: MachineOperationArgs) {
+    const { plantId } = requestScope('core.equipment:read');
+    requestScope('core.article:read');
+    requestScope('core.routing:read');
+    if (!plantId || !z.uuid().safeParse(id).success)
+      throw new BadRequestException('Choose a plant and a valid machine.');
+    // The list uses the assignment id as its cursor tie-breaker, even for shared operations.
+    const assignments = (tx: Transaction<CoreDatabase>) =>
+      tx
+        .selectFrom('core.active_operation_equipment as link')
+        .innerJoin('core.routing_operation as op', 'op.id', 'link.routing_operation_id')
+        .innerJoin('core.routing as route', 'route.id', 'op.routing_id')
+        .innerJoin('core.article as article', 'article.id', 'route.article_id')
+        .where('link.scope_id', '=', plantId)
+        .where('link.equipment_id', '=', id)
+        .where('article.id', 'in', assignedArticles(tx, plantId).select('id'))
+        .select([
+          'link.id',
+          'link.equipment_id as equipmentId',
+          'link.is_default as isDefault',
+          'op.id as routingOperationId',
+          'op.name',
+          'op.operation_number',
+          'article.code as articleNumber',
+        ]);
+    type Derived = { links: InferResult<ReturnType<typeof assignments>>[number] };
+    const db: ScopedDatabase<CoreDatabase & Derived> = {
+      transaction: (fn) => this.db.transaction((tx) => fn(tx.$extendTables<Derived>())),
+    };
+    return machineOperationList.page(
+      db,
+      (tx) =>
+        tx
+          .selectFrom(assignments(tx).as('links'))
+          .select([
+            'id',
+            'equipmentId',
+            'isDefault',
+            'routingOperationId',
+            'name',
+            'operation_number as operationNumber',
+            'articleNumber',
+          ]),
+      args,
+    );
+  }
+
+  async operationCounts(ids: readonly string[]) {
+    const { plantId, principal } = requestScope('core.equipment:read');
+    if (
+      !plantId ||
+      !can(principal, 'core.article:read', plantId) ||
+      !can(principal, 'core.routing:read', plantId)
+    )
+      return ids.map(() => null);
+    const rows = await this.db.transaction((tx) =>
+      tx
+        .selectFrom('core.active_operation_equipment')
+        .where('scope_id', '=', plantId)
+        .where('equipment_id', 'in', ids)
+        .where('routing_operation_id', 'in', assignedOperations(tx, plantId).select('id'))
+        .groupBy('equipment_id')
+        .select(['equipment_id', sql<number>`count(*)::int`.as('count')])
+        .execute(),
+    );
+    const counts = new Map(rows.map((row) => [row.equipment_id, row.count]));
+    return ids.map((id) => counts.get(id) ?? 0);
+  }
 
   register(args: RegisterArgs, articleNumber?: string | null, withOperations?: boolean | null) {
     const { plantId } = requestScope('core.routing:read');

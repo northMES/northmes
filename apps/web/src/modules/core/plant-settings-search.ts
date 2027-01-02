@@ -5,10 +5,10 @@ import { commaList, type Scope } from './comma-list.ts';
 import type { PlantSettingsPreview } from './plant-settings-data.ts';
 
 /**
- * The URL keys of the machines list (design #688, MA1 and ui-222 URL keys): the search in q, the
- * Group and Calendar filters as comma lists of codes and names, Plannable only in plannable=1, and
- * Show archived in archived=1. Defaults stay out, and a key that does not apply falls back on its
- * own (ADR 0062).
+ * The machines list stores the search in q, Plannable only in plannable=1 and Show archived
+ * in archived=1. Group and Calendar use comma lists of group codes and calendar ids. The token
+ * `none` selects machines without a calendar. Older links can use a unique calendar name.
+ * Defaults stay out of the URL and each invalid key falls back independently (ADR 0062).
  */
 export interface MachineListSearch {
   readonly q?: string;

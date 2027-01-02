@@ -22,7 +22,11 @@ The search, the filters, **Plannable only** and **Show archived** are part of th
 
 ## A machine's page
 
-The page shows the machine's code, name, equipment group, plannable flag, calendar and color stripe, each with the rule behind it. It lists the routing operations that may run on the machine and the machine's job orders this week. **Show on board** opens the planning board on that week.
+The page shows the machine's code, name, equipment group, plannable flag and color stripe. Your permissions at the plant determine which related records you can see.
+
+- **Calendar** shows the machine's assigned calendar or the plant default. Select the calendar to see its working hours. If neither exists, the page shows **None**. The calendar and the register's calendar filter need `core.calendar:read`.
+- **Allowed in** lists the operations that can run on this machine and marks those that use it by default. Select an article code to open its routing. This section and the count in the register need `core.routing:read` and `core.article:read`.
+- **Scheduled jobs** lists open jobs on this machine in the committed plan. Select a job number to open its production order. This section needs `planning.productionOrder:read`. Times use the plant clock when available and UTC otherwise.
 
 **Edit machine**, **Archive** and **Restore** are at the top of the page, for a user who may use them.
 
@@ -62,6 +66,5 @@ Creating, changing and archiving a machine needs `core.equipment:create`, `:upda
 
 ## Limits in release 0.1.0
 
-- The calendars, the routing operations and the job orders on a machine's page come from the demo fixture until they have their API. A machine whose code the fixture does not know is on the plant calendar, with no routing operations and an empty week.
 - A machine has no history yet.
 - A machine cannot be deleted. Archive it instead.

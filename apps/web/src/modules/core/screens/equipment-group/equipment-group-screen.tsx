@@ -30,9 +30,9 @@ import {
   equipmentGroupPageState,
   isGroupId,
 } from '../../equipment-group-states.tsx';
-import { calendarOf, machinesIn } from '../../machine-facts.ts';
+import { machinesIn } from '../../machine-facts.ts';
 import type { GroupColorFrom } from '../../plant-settings-data.ts';
-import { usePlantSettings } from '../../plant-settings-source-context.ts';
+import { CalendarLink, useMachineCalendars } from '../../use-machine-calendars.tsx';
 import { usePlantMachines } from '../../use-machines.ts';
 import { usePlaces } from '../../use-places.ts';
 import { useViewer } from '../../use-viewer.ts';
@@ -68,8 +68,7 @@ function Term({
  * name, its scope and its color with where the color came from, the plant's machines in it, and
  * the band it draws on the board. Edit equipment group shows to a user who may change the group,
  * Archive or Restore to one who may archive it, where it sits. An archived group carries the
- * Archived badge. The group and its machines come from the API, the machines' calendars from the
- * fixture G1 by code. History is not built in this round.
+ * Archived badge.
  */
 export function EquipmentGroupScreen() {
   const { plant } = useShell();
@@ -79,10 +78,16 @@ export function EquipmentGroupScreen() {
     variables: { id: groupId },
     skip: !valid,
   });
-  const { snapshot, loading } = usePlantSettings(undefined);
+
   const plantMachines = usePlantMachines();
   const places = usePlaces();
   const viewer = useViewer();
+  const {
+    calendars,
+    loading,
+    error: calendarError,
+    refetch: retryCalendars,
+  } = useMachineCalendars(viewer);
   // An old link by the group's code names no group.
   const group = !valid ? null : data === undefined ? undefined : data.coreEquipmentGroup;
   const plantName = places.plant?.name ?? 'the plant';
@@ -93,12 +98,13 @@ export function EquipmentGroupScreen() {
     plant,
     plantName,
     group,
-    restLoaded: !loading && plantMachines.settled && viewer.loaded,
-    error: error ?? viewer.error,
+    restLoaded: !loading && !calendarError && plantMachines.settled && viewer.loaded,
+    error: error ?? viewer.error ?? calendarError,
     retry: () =>
       Promise.all([
         error === undefined ? undefined : refetch(),
         viewer.error === undefined ? undefined : viewer.retry(),
+        calendarError ? retryCalendars() : undefined,
       ]),
   });
   const machines =
@@ -176,7 +182,7 @@ export function EquipmentGroupScreen() {
                   <TableCaption className="sr-only">Machines in {group.code}</TableCaption>
                   <TableHeader className="bg-muted">
                     <TableRow className="hover:bg-transparent">
-                      {['Code', 'Name', 'Plannable', ...(snapshot ? ['Calendar'] : [])].map(
+                      {['Code', 'Name', 'Plannable', ...(calendars ? ['Calendar'] : [])].map(
                         (label) => (
                           <TableHead key={label} scope="col" className={head}>
                             {label}
@@ -203,9 +209,9 @@ export function EquipmentGroupScreen() {
                         </TableCell>
                         <TableCell className={cell}>{machine.name}</TableCell>
                         <TableCell className={cell}>{machine.isPlannable ? 'Yes' : 'No'}</TableCell>
-                        {snapshot && (
-                          <TableCell className={`${cell} font-mono`}>
-                            {calendarOf(snapshot, machine.code)?.name ?? 'None'}
+                        {calendars && (
+                          <TableCell className={cell}>
+                            <CalendarLink calendar={calendars.assigned(machine.calendarId)} />
                           </TableCell>
                         )}
                       </TableRow>

@@ -78,4 +78,14 @@ test('#68 assign a plant machine with inherited rates and keep it after reload',
   await expect(page.getByRole('row').filter({ hasText: other })).toContainText('No');
   await expect(add).toBeFocused();
   await checkA11y('Reconciled assignment after cancellation');
+  await page.goto(coreLinks.settings.machines({ plant }).href);
+  const bench = page.getByRole('row').filter({ hasText: code });
+  await expect(bench).toContainText('1 operation');
+  await checkA11y('Machine register with operation counts');
+  await bench.getByRole('link', { name: code, exact: true }).press('Enter');
+  const routing = page.getByRole('link', { name: /Routing for BR-140, operation 10/ });
+  await expect(routing).toHaveAttribute('href', href);
+  await checkA11y('Machine with a routing assignment');
+  await routing.press('Enter');
+  await expect(row).toContainText('Yes');
 });

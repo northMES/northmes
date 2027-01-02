@@ -55,6 +55,7 @@ describe('createTestApp', () => {
       'coreEquipmentGroups',
       'coreEquipmentList',
       'coreIntegrationTokens',
+      'coreMachineOperations',
       'coreOperationEquipment',
       'coreOperationTools',
       'corePermissionCatalog',

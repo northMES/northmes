@@ -5,7 +5,6 @@ import { Temporal } from 'temporal-polyfill';
 import type {
   PlantCalendar,
   PlantCalendarDeviation,
-  PlantRouting,
   PlantSettingsSnapshot,
   PlantShift,
 } from './plant-settings-data.ts';
@@ -18,42 +17,10 @@ export function machineNamer(snapshot: PlantSettingsSnapshot): (code: string) =>
   return (code) => names.get(code) ?? code;
 }
 
-/** One routing operation that names a machine among its allowed machines. */
-export interface AllowedOperation {
-  readonly routing: PlantRouting;
-  readonly sequence: number;
-  readonly name: string;
-  /** The other machines the operation allows, by code. */
-  readonly others: readonly string[];
-}
-
-/** The routing operations that may run on a machine, in routing and sequence order. */
-export function allowedIn(snapshot: PlantSettingsSnapshot, code: string): AllowedOperation[] {
-  return snapshot.routings.flatMap((routing) =>
-    routing.operations
-      .filter((operation) => operation.allowedEquipment.includes(code))
-      .map((operation) => ({
-        routing,
-        sequence: operation.sequence,
-        name: operation.name,
-        others: operation.allowedEquipment.filter((each) => each !== code),
-      })),
-  );
-}
-
 /** "3 operations", "1 operation" or "No operations". */
 export function allowedInText(count: number): string {
   if (count === 0) return 'No operations';
   return count === 1 ? '1 operation' : `${count} operations`;
-}
-
-/** The order numbers of the open orders of an article, each once. */
-export function openOrdersOf(snapshot: PlantSettingsSnapshot, article: string): string[] {
-  return [
-    ...new Set(
-      snapshot.jobOrders.filter((row) => row.article === article).map((row) => row.orderNumber),
-    ),
-  ];
 }
 
 const weekdayNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

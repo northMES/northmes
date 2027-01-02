@@ -6,6 +6,7 @@ import { CoreEquipment } from '../../../src/modules/core/equipment.graphql.ts';
 import { CoreEquipmentGroup } from '../../../src/modules/core/equipment-group.graphql.ts';
 import { CoreEquipmentGroups } from '../../../src/modules/core/equipment-groups.graphql.ts';
 import { CoreEquipmentList } from '../../../src/modules/core/equipment-list.graphql.ts';
+import { MachineCalendars } from '../../../src/modules/core/machine-calendars.graphql.ts';
 import { lastChanged } from './core-app.tsx';
 
 /** A fictional id made from a code and a kind digit, so each row's id is stable across tests. */
@@ -87,6 +88,8 @@ export function machine(
     code,
     name,
     groupId: of.id,
+    calendarId: null as string | null,
+    allowedOperationCount: 0,
     group: {
       __typename: 'EquipmentGroup' as const,
       id: of.id,
@@ -107,10 +110,30 @@ export function machine(
 
 /** The machines of the fixture G1 at Plant A, with G1's codes, names, groups and flags. */
 export const asm1 = machine('ASM1', 'Assembly bench', asm, { isPlannable: false });
-export const cnc1 = machine('CNC1', 'CNC 1', mach);
+export const cnc1 = { ...machine('CNC1', 'CNC 1', mach), allowedOperationCount: 1 };
 export const cnc2 = machine('CNC2', 'CNC 2', mach);
-export const lathe1 = machine('LATHE1', 'Lathe 1', mach, { isPlannable: false });
-export const lathe2 = machine('LATHE2', 'Lathe 2', mach, { isPlannable: false });
+export const lathe1 = {
+  ...machine('LATHE1', 'Lathe 1', mach, { isPlannable: false }),
+  calendarId: 'night',
+};
+export const lathe2 = {
+  ...machine('LATHE2', 'Lathe 2', mach, { isPlannable: false }),
+  calendarId: 'night',
+};
+export function calendarsQuery() {
+  return {
+    request: { query: MachineCalendars },
+    result: {
+      data: {
+        corePlantClock: { timeZone: 'Europe/Stockholm' },
+        coreCalendars: [
+          { id: 'day', name: 'Day shift', isDefault: true, timeZone: 'Europe/Stockholm' },
+          { id: 'night', name: 'Night shift', isDefault: false, timeZone: 'Europe/Stockholm' },
+        ],
+      },
+    },
+  };
+}
 export const mill1 = machine('MILL1', 'Mill 1', mach);
 export const g1Machines = [asm1, cnc1, cnc2, lathe1, lathe2, mill1];
 

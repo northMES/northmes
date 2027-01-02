@@ -12,7 +12,7 @@ import { expect, plant, test, uniqueCode } from '../fixtures.ts';
 // after a refused save; an archived machine and a machine that does not exist; and the calendars
 // list and a calendar's page with its week view, a calendar with three shifts at 1280 and 320,
 // and their no-access states. The machines come from the API: each test makes its own group and
-// G1's machine codes in it, so the routing operations and the week of the fixture G1 show; the
+// machines in it. The
 // group's code is new in each run, and other specs on the worker's database may add groups and
 // machines, so the list's screenshots can differ between runs. The API's states come from routing
 // its answers. The calendars read the fixture G1; the preview key opens their states on mock data.
@@ -120,9 +120,8 @@ test.describe('the plant settings pages', () => {
       group: `${group} (${group.replace('Machining ', '')})`,
     });
     const mill = page.url();
-    await expect(
-      page.getByRole('table', { name: 'Routing operations that may run on Mill 1' }),
-    ).toBeVisible();
+    await expect(page.getByText('No routing operation names this machine.')).toBeVisible();
+    await expect(page.getByText('No open jobs are scheduled on this machine.')).toBeVisible();
     await checkA11y('a machine');
 
     await page.getByRole('button', { name: 'Archive', exact: true }).click();
