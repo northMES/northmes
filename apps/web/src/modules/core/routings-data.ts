@@ -11,12 +11,13 @@ export type MeasuredOperation =
   CoreRoutingOperationsQuery['coreRoutingOperations']['edges'][number]['node'];
 export type Assignment = CoreRoutingEquipmentQuery['coreRoutingEquipment']['edges'][number]['node'];
 
-/** The register and article panel need only summaries. Only the detail page loads rates. */
+/** The editor needs rates, while the routing page also shows machine and tool assignments. */
 export interface PlantRoutings {
   readonly persisted: true;
   readonly plant: { readonly slug: string };
   readonly routings: readonly RoutingRow[];
   readonly next?: string;
+  readonly operations?: readonly MeasuredOperation[];
   readonly detail?: {
     readonly operations: readonly MeasuredOperation[];
     readonly machines: readonly Assignment[] | 'forbidden';
@@ -113,7 +114,7 @@ export interface RoutingsSource {
   readonly load: (input: {
     readonly preview?: RoutingsPreview;
     readonly articleNumber?: string;
-    readonly detail?: boolean;
+    readonly detail?: boolean | 'operations';
     readonly after?: string;
   }) => Promise<RoutingsSnapshot | PlantRoutings>;
 }

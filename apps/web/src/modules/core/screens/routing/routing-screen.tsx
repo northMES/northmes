@@ -446,7 +446,7 @@ export function RoutingScreen() {
       }
     >
       {snapshot?.persisted && row && snapshot.detail && (
-        <RoutingDetails {...snapshot.detail} refresh={retry} />
+        <RoutingDetails {...snapshot.detail} articleNumber={articleNumber} refresh={retry} />
       )}
       {snapshot !== undefined && !snapshot.persisted && routing !== undefined && (
         <>

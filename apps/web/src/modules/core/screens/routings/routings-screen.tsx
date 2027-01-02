@@ -12,8 +12,56 @@ import { Button } from '../../../../ui/primitives/button.tsx';
 import { type RoutingPageSearch, routingPageSearch } from '../../routing-search.ts';
 import { type Routing, type RoutingRow, RoutingsForbidden } from '../../routings-data.ts';
 import { useRoutings } from '../../routings-source-context.ts';
+import { useViewer } from '../../use-viewer.ts';
 
 const link = 'text-link underline underline-offset-2 hover:no-underline';
+
+function ArticleSetup() {
+  const { plant } = useShell();
+  const viewer = useViewer();
+  const articles = useRef<HTMLAnchorElement>(null);
+  const [retried, setRetried] = useState(false);
+  const action = `inline-flex min-h-(--nm-target-min) items-center ${link}`;
+  const status = viewer.loaded
+    ? undefined
+    : viewer.error
+      ? 'Could not load permissions.'
+      : 'Loading permissions…';
+  useEffect(() => {
+    if (status) announce(status);
+  }, [status]);
+  if (!viewer.loaded && !viewer.error && !retried) return <span>{status}</span>;
+  return (
+    <div className="flex flex-wrap justify-center gap-4">
+      <p className="w-full">
+        {status ??
+          (viewer.canAtCompany('core.routing:manage')
+            ? 'Open an active article assigned to this plant. In Routing, choose Add operation.'
+            : 'Ask a company routing manager to add the first operation to an active article assigned to this plant.')}
+      </p>
+      {viewer.error !== undefined && (
+        <Button
+          variant="outline"
+          onClick={() => {
+            setRetried(true);
+            articles.current?.focus();
+            void viewer.retry().catch(() => undefined);
+          }}
+        >
+          Try again
+        </Button>
+      )}
+      <Link ref={articles} className={action} to={coreLinks.articles({ plant }).href}>
+        Open articles
+      </Link>
+      {viewer.can('core.article:create') && (
+        <Link className={action} to={coreLinks.articles.new({ plant }).href}>
+          New article
+        </Link>
+      )}
+    </div>
+  );
+}
 
 type Row = Routing | RoutingRow;
 function columnsOf(plant: string, preview: boolean, persisted: boolean): DataTableColumn<Row>[] {
@@ -120,6 +168,7 @@ function Register({ plant, preview }: RoutingPageSearch & { plant: string }) {
       icon: Route,
       title: 'No routings yet',
       description: 'No active article assigned to this plant has a routing.',
+      action: snapshot.persisted ? <ArticleSetup /> : undefined,
     };
   }
   return (

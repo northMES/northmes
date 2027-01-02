@@ -4,7 +4,7 @@ import { MockedProvider } from '@apollo/client/testing/react';
 import { coreLinks } from '@northmes/core-contracts';
 import { planningLinks } from '@northmes/planning-contracts';
 import { ShellProvider } from '@northmes/web-sdk';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreCreateRoutingOperation } from '../../../src/modules/core/components/article-routing/create-operation.graphql.ts';
@@ -12,6 +12,7 @@ import { CoreOperationTools } from '../../../src/modules/core/operation-tools.gr
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
 import { CoreRoutings } from '../../../src/modules/core/routings.graphql.ts';
+import { CoreUpdateRoutingOperation } from '../../../src/modules/core/screens/edit-routing-operation/update-routing-operation.graphql.ts';
 import { OperationToolDialog } from '../../../src/modules/core/screens/routing/operation-tool-dialog.tsx';
 import { CoreRemoveOperationTool } from '../../../src/modules/core/screens/routing/remove-operation-tool.graphql.ts';
 import { CoreUpdateOperationTool } from '../../../src/modules/core/screens/routing/update-operation-tool.graphql.ts';
@@ -20,7 +21,7 @@ import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.t
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
-import { article, articleQuery, plant, renderCoreAt, spoken } from './core-app.tsx';
+import { article, articleQuery, holdRequests, plant, renderCoreAt, spoken } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -56,6 +57,7 @@ describe('#68 persisted plant routings', () => {
             {
               node: {
                 id: 'saw',
+                version: 7,
                 operationNumber: 10,
                 name: 'Saw',
                 cycleTime: 30,
@@ -447,14 +449,257 @@ describe('#68 persisted plant routings', () => {
     const link = await screen.findByRole('link', { name: '20-1001' });
     expect(link.getAttribute('href')).toBe(withSearch(bracket, { preview: 'g1' }));
   });
-  it('#68 identifies the read-only page when a user opens an old edit link', async () => {
+  const edit = coreLinks.routings.routing.editOperation({
+    plant,
+    articleNumber: 'BOARD',
+    sequence: '10',
+  }).href;
+  it('#68 shows the saved operation rate in the plant number format', async () => {
+    const node = operations.result.data.coreRoutingOperations.edges[0]?.node;
     renderCoreAt(
-      coreLinks.routings.routing.editOperation({ plant, articleNumber: 'BOARD', sequence: '10' })
-        .href,
-      [register],
-      { routingsSource: null },
+      board,
+      [
+        manager,
+        register,
+        {
+          request: operations.request,
+          result: {
+            data: {
+              coreRoutingOperations: {
+                edges: [
+                  {
+                    node: {
+                      ...node,
+                      cycleTime: 150,
+                      cycleTimeEntry: { value: 2.5, unit: 'MINUTE' },
+                      piecesPerCycle: '123456789012.123456',
+                    },
+                  },
+                ],
+                pageInfo,
+              },
+            },
+          },
+        },
+        noMachines,
+        tools,
+      ],
+      {
+        examples: false,
+        routingsSource: null,
+        presentation: { numberFormat: 'pointComma', dateFormat: 'iso', hourCycle: 'h23' },
+      },
     );
-    await screen.findByRole('heading', { name: 'Routing operations are read-only here' });
+    await screen.findByRole('heading', { name: 'Operation 10 Saw' });
+    expect(screen.getByText('150 s (entered as 2,5 min)')).toBeTruthy();
+    expect(screen.getByText('123.456.789.012,123456')).toBeTruthy();
+  });
+  it('#68 requires an explicit switch before an unknown preview can edit a real operation', async () => {
+    renderCoreAt(withSearch(edit, { preview: 'unknown' }), [], {
+      examples: true,
+      routingsSource: null,
+    });
+    expect((await screen.findByRole('link', { name: 'Open live data' })).getAttribute('href')).toBe(
+      edit,
+    );
+    expect(screen.queryByRole('button', { name: 'Save operation' })).toBeNull();
+  });
+  it('#68 omits the saved OEE target on a name edit even when the displayed percentage rounds it', async () => {
+    const node = operations.result.data.coreRoutingOperations.edges[0]?.node;
+    const sent: unknown[] = [];
+    renderCoreAt(
+      edit,
+      [
+        register,
+        manager,
+        {
+          request: operations.request,
+          result: {
+            data: {
+              coreRoutingOperations: {
+                edges: [{ node: { ...node, oeeTargetRatio: 0.8765432104 } }],
+                pageInfo,
+              },
+            },
+          },
+        },
+        {
+          request: {
+            query: CoreUpdateRoutingOperation,
+            variables: ({ input }: { input: unknown }) => {
+              sent.push(input);
+              return true;
+            },
+          },
+          result: { data: { coreUpdateRoutingOperation: { id: 'saw', version: 8 } } },
+        },
+        register,
+        operations,
+        noMachines,
+        tools,
+      ],
+      { examples: false, routingsSource: null },
+    );
+    await userEvent.type(await screen.findByLabelText('Operation name'), ' cut');
+    await userEvent.click(screen.getByRole('button', { name: 'Save operation' }));
+    await screen.findByRole('link', { name: 'Edit operation 10' });
+    expect(sent[0]).toMatchObject({ name: 'Saw cut', expectedVersion: 7 });
+    expect(sent[0]).not.toHaveProperty('oeeTargetRatio');
+    expect(sent[0]).not.toHaveProperty('clearOeeTarget');
+  });
+  it.each([false, true])(
+    '#68 a late save leaves the next operation draft open (return to original path: %s)',
+    async (returnToFirst) => {
+      const second = coreLinks.routings.routing.editOperation({
+        plant,
+        articleNumber: 'BOARD',
+        sequence: '20',
+      }).href;
+      const saw = operations.result.data.coreRoutingOperations.edges[0]?.node;
+      const both = {
+        request: operations.request,
+        result: {
+          data: {
+            coreRoutingOperations: {
+              edges: [
+                { node: saw },
+                { node: { ...saw, id: 'mill', name: 'Mill', operationNumber: 20 } },
+              ],
+              pageInfo,
+            },
+          },
+        },
+      };
+      const held = holdRequests((op) => op.operationName === 'CoreUpdateRoutingOperation');
+      const response = Promise.withResolvers<void>();
+      const router = renderCoreAt(
+        edit,
+        [
+          register,
+          both,
+          manager,
+          {
+            request: { query: CoreUpdateRoutingOperation, variables: () => true },
+            result: () => {
+              response.resolve();
+              return { data: { coreUpdateRoutingOperation: { id: 'saw', version: 8 } } };
+            },
+          },
+        ],
+        { examples: false, routingsSource: null, hold: held.link },
+      );
+      await userEvent.type(await screen.findByLabelText('Operation name'), ' cut');
+      await userEvent.click(screen.getByRole('button', { name: 'Save operation' }));
+      await screen.findByRole('button', { name: 'Save operation', busy: true });
+      await act(async () => {
+        router.history.push(second);
+      });
+      await userEvent.click(await screen.findByRole('button', { name: 'Leave page' }));
+      await screen.findByDisplayValue('Mill');
+      if (returnToFirst) {
+        await act(() => router.navigate({ to: edit }));
+        await screen.findByDisplayValue('Saw');
+      }
+      await userEvent.type(screen.getByLabelText('Operation name'), ' draft');
+      await act(async () => {
+        held.release();
+        await response.promise;
+      });
+      expect(router.history.location.pathname).toBe(returnToFirst ? edit : second);
+      expect(screen.getByDisplayValue(returnToFirst ? 'Saw draft' : 'Mill draft')).toBeTruthy();
+    },
+  );
+  it('#68 sends the entered rate and original version and keeps a conflicting draft until reload', async () => {
+    const saved = operations.result.data.coreRoutingOperations.edges[0]?.node;
+    renderCoreAt(
+      edit,
+      [
+        register,
+        operations,
+        manager,
+        {
+          request: {
+            query: CoreUpdateRoutingOperation,
+            variables: {
+              input: {
+                id: 'saw',
+                expectedVersion: 7,
+                name: 'Saw',
+                cycleTime: { value: 1234.5, unit: 'PIECES_PER_MINUTE' },
+                retoolTime: { value: 1, unit: 'HOUR' },
+                piecesPerCycle: '3',
+                cyclesPerPiece: '1',
+                sendAheadQuantity: '2',
+                oeeTargetRatio: '0.875',
+              },
+            },
+          },
+          result: {
+            errors: [{ message: 'Changed', extensions: { errorCode: 'core.version_conflict' } }],
+          },
+        },
+        { request: operations.request, error: new Error('Offline') },
+        {
+          request: operations.request,
+          result: {
+            data: {
+              coreRoutingOperations: {
+                edges: [{ node: { ...saved, version: 8, name: 'Other edit' } }],
+                pageInfo,
+              },
+            },
+          },
+        },
+      ],
+      {
+        examples: false,
+        routingsSource: null,
+        presentation: { numberFormat: 'pointComma', dateFormat: 'iso', hourCycle: 'h23' },
+      },
+    );
+    const rate = (await screen.findByLabelText('Cycle time or rate')) as HTMLInputElement;
+    await userEvent.clear(rate);
+    await userEvent.type(rate, '1.234,5');
+    await userEvent.type(screen.getByLabelText(/OEE target/), '87,5');
+    await userEvent.click(screen.getByRole('link', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Stay on page' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save operation' }));
+    const reload = await screen.findByRole('button', { name: 'Reload operation' });
+    expect(rate.value).toBe('1.234,5');
+    await userEvent.click(reload);
+    await screen.findByText('Could not reload the operation. Your entries are kept. Try again.');
+    expect((screen.getByLabelText('Cycle time or rate') as HTMLInputElement).value).toBe('1.234,5');
+    await userEvent.click(screen.getByRole('button', { name: 'Reload operation' }));
+    await screen.findByDisplayValue('Other edit');
+    expect(screen.queryByText('Changes not saved')).toBeNull();
+  });
+  it('#68 opens a shared operation with the entered rate and unit for a company manager', async () => {
+    renderCoreAt(board, [manager, register, operations, noMachines, tools, register, operations], {
+      examples: false,
+      routingsSource: null,
+    });
+    const link = await screen.findByRole('link', { name: 'Edit operation 10' });
+    expect(link.getAttribute('href')).toBe(edit);
+    await userEvent.click(link);
+    expect(((await screen.findByLabelText('Cycle time or rate')) as HTMLInputElement).value).toBe(
+      '2',
+    );
+    expect((screen.getByLabelText('Cycle unit') as HTMLSelectElement).value).toBe(
+      'PIECES_PER_MINUTE',
+    );
+  });
+  it('#68 keeps the direct edit link read-only with only plant management access', async () => {
+    renderCoreAt(
+      edit,
+      [
+        register,
+        operations,
+        viewerQuery(['core.article:read', 'core.routing:read', 'core.routing:manage'], []),
+      ],
+      { examples: false, routingsSource: null },
+    );
+    await screen.findByText('Ask your company admin for permission to manage shared routings.');
+    expect(screen.queryByRole('button', { name: 'Save operation' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to the routing' }).getAttribute('href')).toBe(
       board,
     );
@@ -560,7 +805,50 @@ describe('#68 persisted plant routings', () => {
       cycleTime: { value: 1234.5, unit: 'PIECES_PER_HOUR' },
     });
   });
-  it('#68 never substitutes the fixture when the plant has no routings', async () => {
+  it.each([
+    { create: true, manage: false },
+    { create: false, manage: false },
+    { create: false, manage: true },
+  ])(
+    '#68 offers article setup on an empty plant (create: $create, company manage: $manage)',
+    async ({ create, manage }) => {
+      renderCoreAt(
+        routings,
+        [
+          {
+            request: { query: CoreRoutings },
+            result: { data: { coreRoutings: { edges: [], pageInfo } } },
+          },
+          viewerQuery(
+            [
+              'core.article:read',
+              'core.routing:read',
+              ...(create ? ['core.routing:manage'] : []),
+              ...(create ? ['core.article:create'] : []),
+            ],
+            manage ? ['core.routing:manage'] : [],
+          ),
+        ],
+        { routingsSource: null },
+      );
+      await screen.findByRole('heading', { name: 'No routings yet' });
+      expect(screen.queryByText('Bracket L')).toBeNull();
+      expect(
+        (await screen.findByRole('link', { name: 'Open articles' })).getAttribute('href'),
+      ).toBe(coreLinks.articles({ plant }).href);
+      const newArticle = screen.queryByRole('link', { name: 'New article' });
+      if (create)
+        expect(newArticle?.getAttribute('href')).toBe(coreLinks.articles.new({ plant }).href);
+      else expect(newArticle).toBeNull();
+      if (manage) expect(screen.getByText(/choose Add operation/)).toBeTruthy();
+      else {
+        expect(screen.queryByText(/Add operation/)).toBeNull();
+        expect(screen.getByText(/Ask a company routing manager/)).toBeTruthy();
+      }
+    },
+  );
+  it('#68 retries permission lookup during first routing setup', async () => {
+    const creator = viewerQuery(['core.article:create'], ['core.routing:manage']);
     renderCoreAt(
       routings,
       [
@@ -568,11 +856,18 @@ describe('#68 persisted plant routings', () => {
           request: { query: CoreRoutings },
           result: { data: { coreRoutings: { edges: [], pageInfo } } },
         },
+        { request: creator.request, error: new Error('offline') },
+        creator,
       ],
       { routingsSource: null },
     );
-    await screen.findByRole('heading', { name: 'No routings yet' });
-    expect(screen.queryByText('Bracket L')).toBeNull();
+    await screen.findByText('Could not load permissions.');
+    screen.getByRole('link', { name: 'Open articles' });
+    expect(screen.queryByText(/Ask a company routing manager/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('link', { name: 'New article' });
+    expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Open articles' }));
+    screen.getByText(/choose Add operation/);
   });
   it('#68 lets the planner return when the remaining routings disappear between pages', async () => {
     const first = {

@@ -14,7 +14,7 @@ if (false) {
       coreRoutingOperations(articleId: $articleId, first: 50, after: $after) {
         edges {
           node {
-            id operationNumber name cycleTime
+            id version operationNumber name cycleTime
             cycleTimeEntry { value unit }
             retoolTimeEntry { value unit }
             fixedTimeEntry { value unit }

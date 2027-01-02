@@ -59,6 +59,16 @@ Operations appear in number order. Cycle time shows seconds per cycle and the or
 
 With permission to read machines, you can see which active machines may run each operation at this plant. **Inherited** means the machine uses the operation's value. A machine can override each rate separately.
 
+## Edit an operation
+
+Open **Master data > Routings**, choose the article number, then choose **Edit operation** beside the operation. If the register is empty, choose **Open articles** or **New article** and add the first operation on an active article assigned to this plant.
+
+You need read access to articles and routings at the plant and `core.routing:manage` at the company. **Save operation** changes the shared routing for every plant that uses the article. Released orders keep their saved operations. Machine and tool overrides stay in place.
+
+Enter the cycle time or production rate in the selected unit. Use the number format shown on the form. Enter the OEE target as a percentage, or clear it to inherit the target. For retool, fixed and lead times, leave an unset time blank or enter zero to replace a saved time with zero.
+
+If someone else saves first, your entries stay on screen. Copy any changes you want to keep before you choose **Reload operation**. Reapply them to the latest values and save again.
+
 ## Assign a tool
 
 Under **Allowed tools**, choose **Add tool**. Select an active [tool](/use/tools) from this plant or its company. The assignment applies only at this plant, even when the company shares both the routing and the tool. You need read access to articles, routings and tools, plus `core.routing:manage` at the company.
