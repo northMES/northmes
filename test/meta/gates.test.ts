@@ -144,10 +144,17 @@ describe('gates', () => {
     }
   });
 
+  it('keeps the browser specs outside Turbo packages in both lint and check', () => {
+    for (const task of ['lint', 'check']) {
+      expect(rootScripts[task]?.split(' && ')).toContain('biome lint e2e');
+    }
+  });
+
   it('pnpm check runs the Node check first, then lint, typecheck, gen --check and vitest in that order', () => {
     expect(rootScripts.check?.split(' && ')).toEqual([
       'node scripts/check-node.mjs',
       'turbo run lint typecheck',
+      'biome lint e2e',
       'pnpm gen --check',
       'vitest run --project unit --project integration --project web --project types',
     ]);

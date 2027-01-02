@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { formatNumber } from '@northmes/contracts/format';
 import { usePresentation } from '@northmes/ui';
 import { useShell } from '@northmes/web-sdk';
 import { useNavigate } from '@tanstack/react-router';
@@ -16,6 +17,8 @@ import {
 } from 'react';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import { useBoardFields } from '../../board-fields-store.ts';
 import { ChunkBands, ChunkStatus, unloadedChunks } from '../../components/chunk-status/index.ts';
@@ -109,6 +112,21 @@ import { GanttWorkloadPanel } from './gantt-workload-panel.tsx';
 export interface GanttScreenProps {
   /** Where the Gantt reads from; the fixture G1 until the GraphQL source exists (plan 18). */
   readonly source?: GanttDataSource;
+}
+
+function AllOrdersError({ refused, retry }: { refused: boolean; retry: () => void }) {
+  const message = refused
+    ? 'Too many orders to check moves or calculate workload.'
+    : 'Could not load all orders for move checks and workload.';
+  useVisibleAnnouncement(message, 'assertive');
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      {message}
+      <Button variant="outline" onClick={retry}>
+        Retry all orders
+      </Button>
+    </div>
+  );
 }
 
 /**
@@ -751,14 +769,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     if (snapshot === undefined || scale === undefined || closedWindowsOf === undefined)
       return undefined;
     const equipment = new Map(snapshot.equipment.map((machine) => [machine.code, machine]));
-    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     return {
       snapshot,
       scale,
       closedWindows: closedWindowsOf(),
       closedWindowsOf,
       timeZone,
-      zoneLabel: browserZone !== timeZone,
+      zoneLabel: !isBrowserZone(timeZone),
       hideClosed: options.hideClosed,
       selectedOrderId: search.order,
       selectedOrderIds,
@@ -820,7 +837,7 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
     state = {
       status: 'error',
       title: 'Too many orders for the Gantt',
-      description: `More than ${ganttMaxOrders.toLocaleString('en-GB')} orders match. Narrow the filter.`,
+      description: `More than ${formatNumber(ganttMaxOrders, formats)} orders match. Narrow the filter.`,
       error: drawnList.error,
       onRetry: async () => drawnList.retry(),
     };
@@ -1133,20 +1150,13 @@ export function GanttScreen({ source: given }: GanttScreenProps) {
               (rowList.status === 'failed' ||
                 rowList.next === 'failed' ||
                 rowList.status === 'refused') && (
-                <div role="alert" className="flex items-center gap-2 text-sm">
-                  {rowList.status === 'refused'
-                    ? 'Too many orders to check moves or calculate workload.'
-                    : 'Could not load all orders for move checks and workload.'}
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      filterInput.current?.focus();
-                      rowList.retry();
-                    }}
-                  >
-                    Retry all orders
-                  </Button>
-                </div>
+                <AllOrdersError
+                  refused={rowList.status === 'refused'}
+                  retry={() => {
+                    filterInput.current?.focus();
+                    rowList.retry();
+                  }}
+                />
               )}
             {/* The splitter sits over the grid's edge, outside the treegrid (#943). */}
             <div className="relative flex min-h-0 flex-1 flex-col">

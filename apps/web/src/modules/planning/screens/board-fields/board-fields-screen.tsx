@@ -20,6 +20,7 @@ import { UnsavedChangesGuard } from '../../../../ui/components/unsaved-changes-g
 import { announce } from '../../../../ui/lib/announce.ts';
 import { hasErrorCode, isForbidden } from '../../../../ui/lib/graphql-errors.ts';
 import { localPlantSlug } from '../../../../ui/lib/plant-address.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Skeleton } from '../../../../ui/primitives/skeleton.tsx';
 import {
   type BoardFieldLists,
@@ -259,9 +260,7 @@ function BoardFieldsForm({
               <FormSection title="Reason for change">
                 <BoardReason editor={editor} optional={!api} />
               </FormSection>
-              <p role="status" className="text-sm text-muted-foreground">
-                {!dirty && status}
-              </p>
+              <SaveStatus message={dirty ? '' : status} />
               {!conflict && (
                 <FormActions
                   saveLabel="Save board fields"
@@ -281,6 +280,11 @@ function BoardFieldsForm({
       }}
     </SettingsForm>
   );
+}
+
+function SaveStatus({ message }: { message: string }) {
+  useVisibleAnnouncement(message);
+  return <p className="text-sm text-muted-foreground">{message}</p>;
 }
 
 function BoardReason({ editor, optional }: { editor: SettingsEditor; optional: boolean }) {

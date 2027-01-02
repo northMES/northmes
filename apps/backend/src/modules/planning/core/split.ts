@@ -111,6 +111,7 @@ type PreparedSplit = Awaited<ReturnType<typeof prepareSplit>>;
 
 /** Stage both rows in the command transaction so precedence sees the unplaced sibling. */
 export async function persistSplit(tx: DraftTx, plant: string, s: PreparedSplit) {
+  // biome-ignore lint/plugin/no-writes-outside-commands: only the commitScheduleChanges handler calls persistSplit, with its transaction.
   const changed = await sql`update planning.job_order set quantity=${s.remainingQuantity},
       planned_run_s=${s.placement?.rates.plannedRunS ?? null},end_at=${s.placement?.endAt.toISOString() ?? null}
     where id=${s.jobOrderId} and scope_id=${plant} and version=${s.baseVersion} and status='planned'
@@ -120,11 +121,13 @@ export async function persistSplit(tx: DraftTx, plant: string, s: PreparedSplit)
     returning id`.execute(tx);
   if (!changed.rows.length) throw conflict('schedule_conflict', [s.jobOrderId]);
   const created =
+    // biome-ignore lint/plugin/no-writes-outside-commands: commitScheduleChanges creates the split in the transaction that shortened the source.
     await sql`insert into planning.job_order(id,scope_id,production_order_operation_id,quantity,split_number)
     select ${s.newJobOrderId},${plant},${s.operationId},${s.quantity},coalesce(max(split_number),1)+1
       from planning.job_order where production_order_operation_id=${s.operationId} and scope_id=${plant}
     on conflict(id) do nothing returning id`.execute(tx);
   if (!created.rows.length) throw conflict('schedule_conflict', [s.jobOrderId]);
+  // biome-ignore lint/plugin/no-writes-outside-commands: commitScheduleChanges resets the operation in the split transaction.
   await sql`update planning.production_order_operation set status='registered'
     where scope_id=${plant} and id=${s.operationId} and status='planned'`.execute(tx);
 }

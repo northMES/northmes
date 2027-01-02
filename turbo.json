@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/turbo/schema.json",
-  "globalDependencies": ["biome.json", "tsconfig.base.json"],
+  "globalDependencies": ["biome.json", "lint/*.grit", "tsconfig.base.json"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],

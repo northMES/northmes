@@ -23,6 +23,7 @@ import {
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { useDataLanguage } from '../../../../ui/lib/data-language.ts';
 import { Button, buttonVariants } from '../../../../ui/primitives/button.tsx';
 import {
@@ -515,7 +516,7 @@ export function ProductionOrdersScreen() {
   const cellView = useMemo<CellView | undefined>(() => {
     if (!snapshot) return undefined;
     const formats = { ...presentation, timeZone: snapshot.plant.timeZone };
-    const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
+    const local = isBrowserZone(formats.timeZone);
     return {
       snapshot,
       plant,

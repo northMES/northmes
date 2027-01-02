@@ -41,6 +41,9 @@ test('#68 assign a plant machine with inherited rates and keep it after reload',
   try {
     await expect(dialog.getByText('Loading machines…')).toBeVisible();
     await expect(dialog).toHaveCSS('opacity', '1');
+    await expect(page.getByRole('status').and(page.locator('#announcer-polite'))).toHaveText(
+      'Loading machines…',
+    );
     await checkA11y('Loading machines for a routing');
   } finally {
     ready.resolve();
@@ -50,6 +53,9 @@ test('#68 assign a plant machine with inherited rates and keep it after reload',
   await checkA11y('Assign a machine at the current plant');
   await dialog.getByRole('button', { name: 'Assign machine' }).click();
   await expect(dialog.getByText('Choose another default.')).toBeVisible();
+  await expect(page.getByRole('alert').and(page.locator('#announcer-assertive'))).toHaveText(
+    'Choose another default.',
+  );
   await checkA11y('Rejected machine assignment');
   await dialog.getByLabel('Use as default').check();
   await dialog.getByRole('button', { name: 'Assign machine' }).click();

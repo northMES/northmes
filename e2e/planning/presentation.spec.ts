@@ -25,7 +25,7 @@ test('ADR 0024 replaces an incomplete Temporal before the shell loads', async ({
       () => typeof globalThis.Temporal.ZonedDateTime.prototype.getTimeZoneTransition,
     ),
   ).toBe('function');
-  // The day-start validator imports Temporal directly and checks Stockholm's DST transitions.
+  // The day-start validator checks Stockholm's DST transitions with the shell's Temporal.
   const start = page.getByRole('textbox', { name: 'Production day start' });
   await start.fill('02:30');
   await start.blur();

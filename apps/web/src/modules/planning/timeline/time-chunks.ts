@@ -3,7 +3,6 @@
 // Loading by time chunk (ADR 0089): a chunk is a fixed span of plant time aligned to plant dates,
 // whose length follows the zoom level. Chunks do not move with the scroll, so a loaded chunk stays
 // valid while the buffer moves over it.
-import { Temporal } from 'temporal-polyfill';
 import type { ZoomLevel } from '../gantt-data.ts';
 import { formatMonth, spanLabel, type TimeRange } from './time-scale.ts';
 

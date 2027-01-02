@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatDuration, formatPlantDay } from '@northmes/contracts/format';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Temporal } from 'temporal-polyfill';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { TextareaField } from '../../../../ui/components/textarea-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
@@ -169,8 +168,9 @@ function SupplyStep({
   const [quantity, setQuantity] = useState(String(line.quantity));
   const [reason, setReason] = useState('');
   const candidate = candidates.find((each) => each.order.id === picked);
-  const parsed = /^\d+$/.test(quantity.trim()) ? Number(quantity.trim()) : Number.NaN;
-  const valid = Number.isInteger(parsed) && parsed > 0 && parsed <= line.quantity;
+  const pieces = quantity.trim();
+  const parsed = /^\d+$/.test(pieces) ? Number.parseInt(pieces, 10) : Number.NaN;
+  const valid = Number.isSafeInteger(parsed) && parsed > 0 && parsed <= line.quantity;
   const fits = valid && candidate !== undefined && parsed <= candidate.free;
   const outcome = fits ? outcomeText(snapshot, line, candidate, parsed) : undefined;
   // The field's error is no live region, so the step announces a refusal as it does the outcome.

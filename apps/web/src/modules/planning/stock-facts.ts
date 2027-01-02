@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatPlantDateTime, formatPlantDay } from '@northmes/contracts/format';
 import { planningLinks } from '@northmes/planning-contracts';
-import { Temporal } from 'temporal-polyfill';
 import type { GanttJobOrder } from './gantt-data.ts';
 import type { InventorySnapshot, MovementKind, PlannedMovement } from './inventory-data.ts';
 

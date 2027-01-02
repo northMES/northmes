@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Temporal } from 'temporal-polyfill';
 import type { ListFilterField } from '../../components/order-list-toolbar/index.ts';
 import { type FacetValue, matches } from '../../order-list-rows.ts';
 import { type OrderListSearch, type OrderSortId, sortOf } from '../../order-list-search.ts';

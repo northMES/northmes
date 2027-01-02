@@ -74,6 +74,7 @@ for (const view of ['board', 'gantt'] as const) {
 
     await record(page);
     await gesture(page, box.x + box.width * 0.7, box.y + box.height / 2);
+    // biome-ignore lint/plugin/no-fixed-browser-waits: Measure the same 300 ms of trailing frames for every gesture, including long tasks.
     await page.waitForTimeout(300);
     const { p95, longest, frames } = await measured(page);
 

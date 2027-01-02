@@ -13,7 +13,10 @@ import {
 import { loadedSnapshot } from '../../../src/modules/planning/gantt-loaded.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
 import { plantTimeline, releasedJob } from '../../../src/modules/planning/plant-timeline.ts';
-import { buildGanttRows } from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
+import {
+  buildGanttRows,
+  orderSubtext,
+} from '../../../src/modules/planning/screens/gantt/gantt-rows.ts';
 import { openWindows } from '../../../src/modules/planning/timeline/availability-shading.ts';
 import { workloadOf } from '../../../src/modules/planning/workload-lanes.ts';
 
@@ -28,7 +31,7 @@ it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blan
           deadlineDate,
           deadlineTime: null,
           status: 'planned',
-          quantity: '1',
+          quantity: '999999999999.999999',
         },
       },
     };
@@ -57,6 +60,9 @@ it('E07-S01 the Gantt breaks saved deadline ties by ascending priority with blan
     analysis: { orders: {}, jobOrders: {}, workload: [] },
   });
   expect(rows.map(({ order }) => order.number)).toEqual(['40', '30', '20', '10']);
+  expect(rows.map(({ order }) => orderSubtext(order, 'UTC'))).toContainEqual(
+    expect.stringContaining('999999999999.999999 pcs'),
+  );
 });
 
 function savedJob() {
@@ -107,6 +113,23 @@ function savedJob() {
     },
   };
 }
+
+it('retains the saved operation and job decimals alongside approximate timeline values', () => {
+  const job = savedJob();
+  job.quantity = '999999999999.999999';
+  job.operation.quantity = '999999999999.999999';
+  job.operation.sendAheadQuantity = '999999999999.999998';
+  const { row, step } = releasedJob(
+    job as unknown as Parameters<typeof releasedJob>[0],
+    { planningFactorSource: 'factor', planningFactor: 1 } as Parameters<typeof releasedJob>[1],
+    new Map([['m', { code: 'CNC1' }]]) as Parameters<typeof releasedJob>[2],
+  );
+  expect(row.quantityText).toBe('999999999999.999999');
+  expect(step).toMatchObject({
+    quantityText: '999999999999.999999',
+    sendAheadQuantityText: '999999999999.999998',
+  });
+});
 
 it('TC6 rounds one remaining piece up to two cycles using the exact frozen counts', () => {
   const job = savedJob();

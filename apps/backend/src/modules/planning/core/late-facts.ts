@@ -5,7 +5,6 @@ import { resolvePlanningSettings } from '@northmes/planning-contracts';
 import { resolveLocalDateTime, shiftsOn } from '@northmes/planning-domain';
 import { DomainError } from '@northmes/sdk/errors';
 import { type Expression, sql, type Transaction } from 'kysely';
-import { Temporal } from 'temporal-polyfill';
 import { deadlineClock, type SettingsDatabase } from '../../core/public-api.ts';
 import type { PlanningDatabase } from '../infrastructure/database.ts';
 import { loadSettings } from './settings.service.ts';

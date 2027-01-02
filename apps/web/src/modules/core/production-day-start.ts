@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
-import { Temporal } from 'temporal-polyfill';
 
 /**
  * The first plant dates on which a production day start falls in a clock change of its zone: the

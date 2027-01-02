@@ -398,7 +398,9 @@ export function statusLabel(status: string): string {
 }
 
 /** "600 pcs": the quantity in the stock unit; G1 counts pieces. */
-export function quantityText(quantity: number | GanttJobOrder): string {
+export function quantityText(
+  quantity: number | Pick<GanttJobOrder, 'quantity' | 'quantityText'>,
+): string {
   return typeof quantity === 'number' ? `${quantity} pcs` : jobQuantityText(quantity);
 }
 
@@ -412,7 +414,7 @@ export function runSubtext(row: RunRow, timeZone: string): string {
 export function orderSubtext(order: GanttOrder, timeZone: string): string {
   const date =
     order.deadlineMs === undefined ? 'unknown' : formatPlantDate(order.deadlineMs, timeZone);
-  return `${quantityText(order.quantity)}, deadline ${date}, ${statusLabel(order.status)}`;
+  return `${quantityText(order)}, deadline ${date}, ${statusLabel(order.status)}`;
 }
 
 /** The title of a job order row: its operation's number and name, and its part when split, "1003.10 Turn (1 of 2)". */

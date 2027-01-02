@@ -1,0 +1,23 @@
+language js
+
+or {
+  `Number($value ?? $fallback)`,
+  `Number($value!)`,
+  `Number($value)`,
+  `+$value`,
+  `parseInt($value ?? $fallback, $radix)`,
+  `Number.parseInt($value ?? $fallback, $radix)`,
+  `parseInt($value ?? $fallback)`,
+  `Number.parseInt($value ?? $fallback)`,
+  `parseFloat($value ?? $fallback)`,
+  `Number.parseFloat($value ?? $fallback)`,
+  `parseInt($value, $radix)`,
+  `Number.parseInt($value, $radix)`,
+  `parseInt($value)`,
+  `Number.parseInt($value)`,
+  `parseFloat($value)`,
+  `Number.parseFloat($value)`
+} where {
+  $value <: r"^(?:[\w$]+(?:\[[\w$]+\]|\([\w$]*\))?\??\.)*(?:(?:quantity|[\w$]+Quantity)(?:Text)?(?:\.trim\(\))?|stockQuantity\([^()]*\))$",
+  register_diagnostic(span=$value, message="Keep decimal quantities as strings for formatting and API calls. Use scaled integers for arithmetic.")
+}

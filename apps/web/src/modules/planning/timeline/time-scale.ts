@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import { formatPlantDate, formatPlantDateTime, formatPlantTime } from '@northmes/contracts/format';
-import { Temporal } from 'temporal-polyfill';
 import type { ZoomLevel } from '../gantt-data.ts';
 
 /** A half-open span of time in epoch milliseconds, [fromMs, toMs). */

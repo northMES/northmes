@@ -6,6 +6,7 @@ import { stockUnitCodes, unitOf } from '@northmes/contracts';
 import { useState } from 'react';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';
 import { hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
+import { useVisibleAnnouncement } from '../../../../ui/lib/use-visible-announcement.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import type { BoardOrder } from './board.graphql.ts';
 import { PlanningReleaseProductionOrder } from './release.graphql.ts';
@@ -37,6 +38,8 @@ export function ReleaseOrderButton({ order }: { readonly order: BoardOrder }) {
   const verify =
     verifiedStockUnit !== undefined ||
     hasErrorCode(error, 'planning.production_order.stock_unit_unknown');
+  const failure = order.status === 'planned' && error ? failureText(error) : undefined;
+  useVisibleAnnouncement(failure, 'assertive');
   if (order.status !== 'planned') return null;
   return (
     <div className="flex flex-col items-start gap-1">
@@ -71,11 +74,7 @@ export function ReleaseOrderButton({ order }: { readonly order: BoardOrder }) {
       >
         Release
       </Button>
-      {error && (
-        <p role="alert" className="max-w-xs text-xs text-destructive">
-          {failureText(error)}
-        </p>
-      )}
+      {failure && <p className="max-w-xs text-xs text-destructive">{failure}</p>}
     </div>
   );
 }

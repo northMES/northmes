@@ -23,6 +23,7 @@ import { InventoryForbidden, type InventorySnapshot } from '../../inventory-data
 import { useInventory } from '../../inventory-source-context.ts';
 import {
   compareCodes,
+  compareLowest,
   isAtPlant,
   materialShortages,
   plantWarehouses,
@@ -207,8 +208,7 @@ function sorted(
   return [...rows].sort((a, b) =>
     sort.id === 'article'
       ? compareCodes(a.article.number, b.article.number) * direction
-      : (a.lowest.balance - b.lowest.balance) * direction ||
-        compareCodes(a.article.number, b.article.number),
+      : compareLowest(a, b) * direction || compareCodes(a.article.number, b.article.number),
   );
 }
 

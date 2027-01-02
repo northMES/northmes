@@ -243,6 +243,7 @@ export async function persistPlacement(
   p: PreparedPlacement,
 ) {
   const { jobOrderId, equipmentId, setupStartAt, runStartAt, endAt, baseVersion, rates } = p;
+  // biome-ignore lint/plugin/no-writes-outside-commands: only the commitScheduleChanges handler calls persistPlacement, with its transaction.
   const result = await sql<{ production_order_operation_id: string }>`update planning.job_order set
       equipment_id=${equipmentId},tool_id=${p.toolId},setup_start_at=${setupStartAt},run_start_at=${runStartAt},end_at=${endAt},
       cycle_time_s=${rates.cycleSeconds},pieces_per_cycle=${rates.piecesPerCycle},
@@ -259,6 +260,7 @@ export async function persistPlacement(
   const changed = result.rows[0];
   if (changed) {
     // The plant revision lock serializes sibling placements. Keep started operations untouched.
+    // biome-ignore lint/plugin/no-writes-outside-commands: commitScheduleChanges updates the operation in the placement transaction.
     await sql`update planning.production_order_operation op set status='planned'
       where op.id=${changed.production_order_operation_id} and op.scope_id=${plantId}
         and op.status='registered' and not exists (

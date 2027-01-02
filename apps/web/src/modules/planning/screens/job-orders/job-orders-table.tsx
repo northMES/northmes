@@ -37,6 +37,7 @@ import {
   DataTableMenuHead,
 } from '../../../../ui/components/data-table/index.ts';
 import { StatusBadge } from '../../../../ui/components/status-badge/index.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { Button } from '../../../../ui/primitives/button.tsx';
 import {
   DropdownMenu,
@@ -362,7 +363,7 @@ export function JobOrdersTable({
   const menu = headerMenu == null || headerMenu === false ? undefined : headerMenu;
   const cellCount = shown.length + (menu === undefined ? 0 : 1);
   const menuCell = menu === undefined ? null : <DataTableMenuCell />;
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone === formats.timeZone;
+  const local = isBrowserZone(formats.timeZone);
   const at = (instant: number) =>
     formatPlantDateTime(instant, formats, { zoneName: local ? 'auto' : 'always' });
   const view: CellView | undefined =

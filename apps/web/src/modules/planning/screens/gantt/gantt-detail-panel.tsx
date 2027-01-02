@@ -550,6 +550,13 @@ function JobOrderDetails({
         ? undefined
         : refusalMessage(jobOrder.displayNumber, refused);
   const openOrder = useOpenOrder(order.id);
+  const sendAhead =
+    operation.sendAheadQuantity === 0
+      ? 'none'
+      : quantityText({
+          quantity: operation.sendAheadQuantity,
+          quantityText: operation.sendAheadQuantityText ?? String(operation.sendAheadQuantity),
+        });
   const predecessorSendAhead =
     order.operations.find((each) => each.displayNumber === analysis?.release?.fromRow)
       ?.sendAheadQuantity ?? 0;
@@ -843,7 +850,7 @@ function JobOrderDetails({
               <li>{release.charAt(0).toUpperCase() + release.slice(1)}.</li>
             )}
             <li>{`Lead time after the operation before: ${formatDuration(operation.leadTimeS)}.`}</li>
-            <li>{`Send ahead to the next operation: ${operation.sendAheadQuantity === 0 ? 'none' : quantityText(operation.sendAheadQuantity)}.`}</li>
+            <li>{`Send ahead to the next operation: ${sendAhead}.`}</li>
           </ul>
         </FoldSection>
         {inventory !== undefined && shortages.length > 0 && (
@@ -962,7 +969,7 @@ function OrderDetails({
         title={`Order ${order.number}`}
         subline={
           <>
-            <BoardArticle order={order} />, {quantityText(order.quantity)}
+            <BoardArticle order={order} />, {quantityText(order)}
             {order.priority === null ? '' : `, priority ${order.priority}`}
           </>
         }
@@ -1087,7 +1094,7 @@ function RunDetails({ row }: { readonly row: RunRow }) {
         <ul className="grid gap-1 text-[0.8125rem] leading-[1.125rem]">
           {row.subRows.map((order) => (
             <li key={order.id}>
-              {`${order.order.number}, ${quantityText(order.order.quantity)}, due ${order.order.deadlineMs === undefined ? 'unknown' : formatPlantDateTime(order.order.deadlineMs, timeZone)}`}
+              {`${order.order.number}, ${quantityText(order.order)}, due ${order.order.deadlineMs === undefined ? 'unknown' : formatPlantDateTime(order.order.deadlineMs, timeZone)}`}
               {order.early !== undefined && `, ${earlyText(order.early)}`}
             </li>
           ))}

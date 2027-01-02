@@ -18,6 +18,31 @@ const snapshot = g1InventorySnapshot();
 const at = (ms: number) => formatPlantDateTime(ms, snapshot.plant.timeZone);
 
 describe('the projected balance of an article (plan 07, Material warnings; design #729)', () => {
+  it('dates the lowest balance even when a millionth does not change the displayed number', () => {
+    const stock = { article: '30-2011', warehouse: 'A-QH' };
+    const projection = projectionOf(
+      {
+        ...snapshot,
+        balances: [{ ...stock, quantity: 999_999_999_999 }],
+        movements: [
+          {
+            ...stock,
+            id: 'out',
+            quantity: -0.000001,
+            kind: 'transferOut',
+            counted: true,
+            atMs: snapshot.nowMs + 1000,
+            dateOnly: false,
+            dateFrom: 'ERP date',
+            reference: 'Transfer',
+          },
+        ],
+      },
+      stock.article,
+    );
+    expect(projection.lowest.atMs).toBe(snapshot.nowMs + 1000);
+  });
+
   it('accepts a rounded numeric preview balance and demand at the stock precision limit', () => {
     const quantity = Number('999999999999.999999');
     const stock = { article: '30-2011', warehouse: 'A-QH' };
@@ -106,6 +131,32 @@ describe('the projected balance of an article (plan 07, Material warnings; desig
       ['customerDemand', -300, 340],
     ]);
     expect(projection.lowest.balance).toBe(40);
+  });
+
+  it('orders stock by a millionth before breaking ties by article number', () => {
+    const rows = stockRows({
+      ...snapshot,
+      balances: ['30-2011', '30-2014', '30-2020'].map((article) => ({
+        article,
+        warehouse: 'A-QH',
+        quantity: 999_999_999_999,
+      })),
+      movements: [
+        {
+          article: '30-2020',
+          warehouse: 'A-QH',
+          id: 'out',
+          quantity: -0.000001,
+          kind: 'transferOut',
+          counted: true,
+          atMs: snapshot.nowMs,
+          dateOnly: false,
+          dateFrom: 'ERP date',
+          reference: 'Transfer',
+        },
+      ],
+    });
+    expect(rows.map((row) => row.article.number)).toEqual(['30-2020', '30-2011', '30-2014']);
   });
 
   it('#729 ST1 lists the articles with stock or movements at the plant, materials first, by lowest projected balance', () => {

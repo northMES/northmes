@@ -8,6 +8,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import { userEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CoreCreateRoutingOperation } from '../../../src/modules/core/components/article-routing/create-operation.graphql.ts';
+import { CoreEquipmentList } from '../../../src/modules/core/equipment-list.graphql.ts';
 import { CoreOperationTools } from '../../../src/modules/core/operation-tools.graphql.ts';
 import { CoreRoutingEquipment } from '../../../src/modules/core/routing-equipment.graphql.ts';
 import { CoreRoutingOperations } from '../../../src/modules/core/routing-operations.graphql.ts';
@@ -20,7 +21,7 @@ import { PlantFormatsPending } from '../../../src/ui/lib/plant-formats-pending.t
 // Load the lazy module before the first assertion's timeout starts on a cold build.
 import '../../../src/modules/core/screens.ts';
 import { viewerQuery } from './access-fixtures.ts';
-import { article, articleQuery, plant, renderCoreAt, spoken } from './core-app.tsx';
+import { article, articleQuery, holdRequests, plant, renderCoreAt, spoken } from './core-app.tsx';
 
 afterEach(cleanup);
 
@@ -389,6 +390,39 @@ describe('#68 persisted plant routings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await screen.findByRole('button', { name: 'Edit T8' });
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Operation 10 Saw' }));
+  });
+  it('#68 announces machine loading and failure only while the assignment dialog shows them', async () => {
+    const held = holdRequests((operation) => operation.operationName === 'CoreEquipmentList');
+    renderCoreAt(
+      board,
+      [
+        register,
+        operations,
+        noMachines,
+        tools,
+        viewerQuery(['core.routing:read', 'core.equipment:read', 'core.routing:assignEquipment']),
+        {
+          request: { query: CoreEquipmentList, variables: { includeArchived: false } },
+          error: new Error('Offline'),
+        },
+      ],
+      { routingsSource: null, hold: held.link },
+    );
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Assign machine to operation 10' }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    dialog.getByText('Loading machines…');
+    await screen.findByText('Loading machines…', { selector: '#announcer-polite' });
+    held.release();
+    const message = 'Could not load machines. Close and reopen to try again.';
+    await dialog.findByText(message);
+    await screen.findByText(message, { selector: '#announcer-assertive' });
+    expect(spoken()).not.toBe('Loading machines…');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(document.getElementById('announcer-assertive')?.textContent).toBe(''),
+    );
   });
   it.each([true, false])('#68 checks plant assignment permission, granted: %s', async (granted) => {
     renderCoreAt(

@@ -15,13 +15,14 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { announce } from '../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../ui/lib/browser-zone.ts';
 import type { GanttSnapshot } from './gantt-data.ts';
 import { type DraftSplit, draftChangeCount, emptyDraft, type GanttDraft } from './gantt-draft.ts';
 import type { Confirmation, ServerDraft } from './server-draft.ts';
 
 export function savedTimeFormatter(formats: Presentation, timeZone: string) {
   const plant = { ...formats, timeZone };
-  const local = Intl.DateTimeFormat().resolvedOptions().timeZone === timeZone;
+  const local = isBrowserZone(timeZone);
   return (instant: string | number) =>
     formatPlantDateTime(instant, plant, { zoneName: local ? 'auto' : 'always' });
 }

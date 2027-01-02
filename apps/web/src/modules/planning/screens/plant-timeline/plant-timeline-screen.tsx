@@ -3,7 +3,6 @@
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
 import { useShell } from '@northmes/web-sdk';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
-import { Temporal } from 'temporal-polyfill';
 import { PageFrame } from '../../../../ui/components/page-frame/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';

@@ -4,7 +4,7 @@
 // breaks on the plant's wall clock, and deviations that open or close time plant-wide or on named
 // machines. availabilityOf expands it to the half-open millisecond windows of one machine over a
 // range, with Temporal at the edges only.
-import { Temporal } from 'temporal-polyfill';
+import type {} from 'temporal-polyfill/types/global';
 import {
   clipWindows,
   subtractWindows,

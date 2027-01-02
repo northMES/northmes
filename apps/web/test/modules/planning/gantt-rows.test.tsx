@@ -11,7 +11,7 @@ import {
 } from '../../../src/modules/planning/gantt-data.ts';
 import { g1Snapshot } from '../../../src/modules/planning/gantt-data-g1.ts';
 import { PlanningRefusal } from '../../../src/modules/planning/planning-preview.ts';
-import { findGantt, renderGanttRoute } from './gantt-fixtures.tsx';
+import { findGantt, planningHref, renderGanttRoute, renderPlanningAt } from './gantt-fixtures.tsx';
 
 afterEach(cleanup);
 
@@ -187,6 +187,9 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     renderGanttRoute({ zoom: 'week', from: '2026-11-02', q: '1001-0' }, source);
     const gantt = await findGantt();
     const retry = await screen.findByRole('button', { name: 'Retry all orders' });
+    const message = 'Could not load all orders for move checks and workload.';
+    await screen.findByText(message, { selector: '#announcer-assertive' });
+    expect(retry.parentElement?.textContent).toContain(message);
     failing = false;
     retry.focus();
     await userEvent.keyboard('{Enter}');
@@ -198,6 +201,7 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
     await waitFor(() => expect(block.getAttribute('data-move-mode')).toBe('true'));
     fireEvent.keyDown(block, { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Retry all orders' })).toBeNull();
+    expect(document.getElementById('announcer-assertive')?.textContent).toBe('');
     expect(pages.filter((page) => 'after' in page && page.after === '99')).toHaveLength(2);
     expect(screen.getByDisplayValue('1001-0')).toBeDefined();
   });
@@ -232,12 +236,20 @@ describe('ADR0089 the row list of the order Gantt by page (M-101)', () => {
       10,
       () => new PlanningRefusal('planning.gantt.too_many_orders'),
     );
-    renderGanttRoute({ zoom: 'week', from: '2026-11-02' }, source);
+    renderPlanningAt(
+      planningHref('gantt', { zoom: 'week', from: '2026-11-02' }),
+      source,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { dateFormat: 'iso', hourCycle: 'h23', numberFormat: 'pointComma' },
+    );
 
     expect(
       await screen.findByRole('heading', { level: 2, name: 'Too many orders for the Gantt' }),
     ).toBeTruthy();
-    expect(screen.getByText('More than 1,250 orders match. Narrow the filter.')).toBeTruthy();
+    expect(screen.getByText('More than 1.250 orders match. Narrow the filter.')).toBeTruthy();
     const asked = pages.length;
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(pages.length).toBe(asked + 1));

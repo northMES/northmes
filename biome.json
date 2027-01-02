@@ -321,6 +321,98 @@
       }
     },
     {
+      "includes": ["packages/ui/src/**", "packages/web-sdk/src/**"],
+      "linter": { "rules": { "performance": { "noReExportAll": "error" } } }
+    },
+    {
+      "includes": ["packages/ui/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@apollo/**",
+                      "@northmes/web-sdk",
+                      "@northmes/web-sdk/**",
+                      "@tanstack/react-router",
+                      "@tanstack/react-router/**",
+                      "graphql",
+                      "graphql/**",
+                      "graphql-ws"
+                    ],
+                    "message": "Pass data and callbacks into shared UI components (ADR 0022)."
+                  },
+                  {
+                    "group": [
+                      "@ui-sdk/**",
+                      "@base-ui/**",
+                      "@base-ui-components/**",
+                      "radix-ui",
+                      "radix-ui/**",
+                      "@radix-ui/**"
+                    ],
+                    "message": "Import the NorthMES primitive or component instead (ADR 0094)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["modules/*/domain/src/**"],
+      "plugins": [
+        "./lint/no-domain-clock.grit",
+        "./lint/no-domain-randomness.grit",
+        "./lint/no-locale-dependent-sort.grit"
+      ]
+    },
+    {
+      "includes": ["apps/web/src/modules/**"],
+      "plugins": [
+        "./lint/no-direct-module-fetch.grit",
+        "./lint/no-lossy-quantity-conversion.grit",
+        "./lint/no-browser-local-dates.grit",
+        "./lint/use-shared-announcer.grit"
+      ]
+    },
+    {
+      "includes": [
+        "apps/*/src/**",
+        "modules/*/*/src/**",
+        "packages/*/src/**",
+        "!packages/contracts/src/format/**"
+      ],
+      "plugins": ["./lint/use-plant-formatters.grit"]
+    },
+    {
+      "includes": [
+        "apps/*/src/**",
+        "modules/*/*/src/**",
+        "packages/*/src/**",
+        "!apps/web/src/main.tsx",
+        "!apps/backend/src/main.ts"
+      ],
+      "plugins": ["./lint/no-direct-temporal-polyfill.grit"]
+    },
+    {
+      "includes": ["e2e/**"],
+      "plugins": ["./lint/no-fixed-browser-waits.grit"]
+    },
+    {
+      "includes": ["apps/backend/src/modules/**", "packages/sdk/src/**"],
+      "plugins": ["./lint/no-dynamic-sql.grit"]
+    },
+    {
+      "includes": ["apps/backend/src/modules/**", "!apps/backend/src/modules/*/core/commands/**"],
+      "plugins": ["./lint/no-writes-outside-commands.grit"]
+    },
+    {
       "includes": [
         "**/*.svg"
       ],

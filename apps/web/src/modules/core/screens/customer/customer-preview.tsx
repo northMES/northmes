@@ -9,7 +9,6 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { cn } from 'cn';
 import { ChartNoAxesGantt, Clock } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef } from 'react';
-import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { DetailTabs } from '../../../../ui/components/detail-tabs/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';

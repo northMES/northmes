@@ -122,9 +122,11 @@ export interface GanttOperation {
   readonly sequence: number;
   readonly name: string;
   readonly quantity: number;
+  readonly quantityText?: string;
   readonly rates: GanttRates;
   readonly leadTimeS: number;
   readonly sendAheadQuantity: number;
+  readonly sendAheadQuantityText?: string;
   readonly isLocked: boolean;
   /** The plant query skipped assignments, so an empty list says nothing about eligibility. */
   readonly assignmentsUnavailable?: boolean;
@@ -206,6 +208,7 @@ export interface GanttOrder {
   readonly article: string;
   readonly articleName?: { readonly text: string; readonly locale?: string };
   readonly quantity: number;
+  readonly quantityText?: string;
   /** The deadline as a plant date, "2026-11-06". */
   readonly deadlineDate?: string;
   readonly deadlineTime?: string;

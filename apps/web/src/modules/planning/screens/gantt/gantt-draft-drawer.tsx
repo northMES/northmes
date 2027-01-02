@@ -14,6 +14,7 @@ import {
 import { ConfirmDialog } from '../../../../ui/components/confirm-dialog/index.ts';
 import { TextField } from '../../../../ui/components/text-field/index.ts';
 import { announce } from '../../../../ui/lib/announce.ts';
+import { isBrowserZone } from '../../../../ui/lib/browser-zone.ts';
 import { detailsOf, hasErrorCode } from '../../../../ui/lib/graphql-errors.ts';
 import { Badge } from '../../../../ui/primitives/badge.tsx';
 import { Button } from '../../../../ui/primitives/button.tsx';
@@ -278,7 +279,7 @@ export function GanttDraftDrawer({
   const formats = usePresentation();
   const at = useMemo(() => {
     const plant = { ...formats, timeZone };
-    const local = Intl.DateTimeFormat().resolvedOptions().timeZone === timeZone;
+    const local = isBrowserZone(timeZone);
     return (ms: number) => formatPlantDateTime(ms, plant, { zoneName: local ? 'auto' : 'always' });
   }, [formats, timeZone]);
   const saveButton = useRef<HTMLButtonElement>(null);

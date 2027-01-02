@@ -1,0 +1,6 @@
+language js
+
+jsx_attribute() as $attribute where {
+  $attribute <: r"^(?:role\s*=\s*\{?\s*['\x22](?:alert|status)|aria-live\s*=\s*\{?\s*['\x22](?:polite|assertive))['\x22]",
+  register_diagnostic(span=$attribute, message="Keep the message visible and use announce or useVisibleAnnouncement for the shared live regions (ADR 0021).")
+}

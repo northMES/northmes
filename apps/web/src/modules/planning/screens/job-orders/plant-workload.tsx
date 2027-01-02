@@ -6,7 +6,6 @@ import { resolveWallClock } from '@northmes/planning-domain';
 import { usePresentation } from '@northmes/ui';
 import { type PlantTime, usePlantTime } from '@northmes/web-sdk';
 import { useEffect, useRef, useState } from 'react';
-import { Temporal } from 'temporal-polyfill';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
 import { SelectField } from '../../../../ui/components/select-field/index.ts';

@@ -6,11 +6,11 @@
   "type": "module",
   "packageManager": "pnpm@12.29.0",
   "scripts": {
-    "check": "node scripts/check-node.mjs && turbo run lint typecheck && pnpm gen --check && vitest run --project unit --project integration --project web --project types",
+    "check": "node scripts/check-node.mjs && turbo run lint typecheck && biome lint e2e && pnpm gen --check && vitest run --project unit --project integration --project web --project types",
     "check:full": "pnpm check && pnpm test:tz && pnpm e2e",
     "test:handoff": "pnpm check",
     "build": "turbo run build",
-    "lint": "turbo run lint",
+    "lint": "turbo run lint && biome lint e2e",
     "typecheck": "turbo run typecheck",
     "agent:auto-merge": "node scripts/agents/auto-merge.mjs",
     "agent:pr-check": "node scripts/agents/pr-check.mjs",

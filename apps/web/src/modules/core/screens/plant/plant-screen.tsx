@@ -8,7 +8,6 @@ import { usePlantTime, useShell } from '@northmes/web-sdk';
 import { useSearch } from '@tanstack/react-router';
 import { Info, Lock } from 'lucide-react';
 import { useContext, useState } from 'react';
-import { Temporal } from 'temporal-polyfill';
 import { ExamplePlant } from '../../../../example-plant.ts';
 import { FormSection } from '../../../../ui/components/form-section/index.ts';
 import { PageFrame, type PageState } from '../../../../ui/components/page-frame/index.ts';
