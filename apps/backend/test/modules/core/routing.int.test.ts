@@ -170,9 +170,12 @@ describe('company routing operations', () => {
     expect(await companyAdmin.send(add, { input: { ...link, toolId: sibling } })).toMatchObject({
       errors: [{ extensions: { errorCode: 'core.crossScopeReference' } }],
     });
-    expect(await companyAdmin.send(add, { input: { ...link, piecesPerCycle: '0' } })).toMatchObject(
-      { errors: [{ extensions: { code: 'BAD_USER_INPUT' } }] },
-    );
+    const zero = await companyAdmin.send(add, { input: { ...link, piecesPerCycle: '0' } });
+    expect(zero.errors?.[0]?.extensions).toMatchObject({
+      code: 'BAD_USER_INPUT',
+      errorCode: 'core.invalid_input',
+      fieldErrors: [{ path: ['piecesPerCycle'], message: 'Enter a positive count.' }],
+    });
     expect(await companyAdmin.send(add, { input: link })).toMatchObject({
       data: { coreAddOperationTool: { id: link.id, version: 1 } },
     });

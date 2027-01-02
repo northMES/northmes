@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
 import type { CommandContract } from '@northmes/contracts';
-import { GraphQLError } from 'graphql';
 import { z } from 'zod';
-import type { FieldError } from '../errors/domain-error.ts';
+import { invalidGraphQLInput } from '../errors/exception-filter.ts';
+import { fieldErrorsOf } from '../errors/field-errors.ts';
 
 /** The optional fields of each contract's input, by contract. */
 const optionalFieldsOf = new WeakMap<CommandContract, ReadonlySet<string>>();
@@ -55,14 +55,5 @@ export function parseGraphQLInput<Schema extends z.ZodType>(
 ): z.output<Schema> {
   const parsed = schema.safeParse(input);
   if (parsed.success) return parsed.data;
-  const { issues } = parsed.error;
-  const problems = issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`);
-  const fieldErrors: FieldError[] = issues.map(({ path, message, code }) => ({
-    path: path.map((segment) => (typeof segment === 'symbol' ? String(segment) : segment)),
-    message,
-    code,
-  }));
-  throw new GraphQLError(`Invalid input for ${name}: ${problems.join('; ')}`, {
-    extensions: { code: 'BAD_USER_INPUT', fieldErrors },
-  });
+  throw invalidGraphQLInput(`Invalid input for ${name}`, fieldErrorsOf(parsed.error));
 }

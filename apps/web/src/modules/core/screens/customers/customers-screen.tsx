@@ -18,6 +18,7 @@ import { Field, FieldLabel } from '../../../../ui/primitives/field.tsx';
 import {
   type CustomerListSearch,
   customerListSearch,
+  customerViewSearch,
   sortedBy,
   sortOf,
   urlSearchOf,
@@ -36,7 +37,7 @@ function CustomerList() {
   const navigate = useNavigate();
   const view = customerListSearch(useSearch({ strict: false }));
   const show = (next: CustomerListSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({ to: '.', search: customerViewSearch(next), replace: true });
   const { page = 1, after, before, ...filters } = view;
   const requested = sortOf(view);
   const sort =
@@ -159,7 +160,7 @@ function CustomerList() {
                       before: _before,
                       ...rest
                     } = customerListSearch(current);
-                    return urlSearchOf(text.trim() ? { ...rest, q: text.trim() } : rest);
+                    return urlSearchOf(text.trim() ? { ...rest, q: text.trim() } : rest, current);
                   },
                 })
               }

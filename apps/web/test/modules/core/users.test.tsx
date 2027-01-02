@@ -760,18 +760,21 @@ describe('users', () => {
     expect(within(confirm).queryByRole('alert')).toBeNull();
   });
 
-  it('E05-S08 the Role and Status filters narrow the list and live in the URL', async () => {
+  it('E05-S08 the Role and Status filters narrow the list and keep plant data in the URL', async () => {
     const events = userEvent.setup();
-    const router = renderCoreAt(coreLinks.settings.users({ plant: 'plant-a' }).href, [
-      settingsViewerQuery(['core.user:read', 'core.role:read']),
-      companiesQuery(),
-      rolesQuery([shiftLead, viewerRole]),
-      usersQuery([user(anna, [], true), user(sara, [assignment(shiftLead, plantA)])]),
-      usersQuery([user(sara, [assignment(shiftLead, plantA)])], undefined, undefined, {
-        roleId: shiftLead.id,
-      }),
-      usersQuery([], undefined, undefined, { roleId: shiftLead.id, blocked: true }),
-    ]);
+    const router = renderCoreAt(
+      coreLinks.settings.users({ plant: 'plant-a' }, { source: 'plant' }).href,
+      [
+        settingsViewerQuery(['core.user:read', 'core.role:read']),
+        companiesQuery(),
+        rolesQuery([shiftLead, viewerRole]),
+        usersQuery([user(anna, [], true), user(sara, [assignment(shiftLead, plantA)])]),
+        usersQuery([user(sara, [assignment(shiftLead, plantA)])], undefined, undefined, {
+          roleId: shiftLead.id,
+        }),
+        usersQuery([], undefined, undefined, { roleId: shiftLead.id, blocked: true }),
+      ],
+    );
     const table = await screen.findByRole('table', { name: 'Users' });
     await waitFor(() => expect(bodyRows(table)).toHaveLength(2));
 
@@ -780,13 +783,17 @@ describe('users', () => {
     // The menu stays open after a choice, and a press outside it only closes it, as in a browser.
     await events.keyboard('{Escape}');
     await waitFor(() => expect(bodyRows(table).map(([name]) => name)).toEqual(['Sara Nyberg']));
-    expect(router.state.location.search).toEqual({ role: shiftLead.id });
+    expect(router.state.location.search).toEqual({ source: 'plant', role: shiftLead.id });
     expect(screen.getByRole('button', { name: 'Role: Shift lead' })).toBeDefined();
 
     await events.click(screen.getByRole('button', { name: 'Status' }));
     await events.click(await screen.findByRole('menuitemradio', { name: 'Blocked' }));
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ role: shiftLead.id, status: 'blocked' }),
+      expect(router.state.location.search).toEqual({
+        source: 'plant',
+        role: shiftLead.id,
+        status: 'blocked',
+      }),
     );
     expect(
       await screen.findByRole('heading', { level: 2, name: 'No users match these filters' }),

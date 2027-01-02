@@ -116,7 +116,7 @@ function send(response: RouteResponse, status: number, contentType: string, body
  */
 function sendProblem(response: RouteResponse, problem: Problem): void {
   const retryAfter = problem.details?.retryAfterSeconds;
-  if (problem.status === 429 && typeof retryAfter === 'number') {
+  if (problem.status === HttpStatus.TOO_MANY_REQUESTS && typeof retryAfter === 'number') {
     response.setHeader('retry-after', String(retryAfter));
   }
   send(response, problem.status, PROBLEM_CONTENT_TYPE, problem);
@@ -223,15 +223,19 @@ function problemsOf(operation: Operation, path: string): ProblemStatus[] {
     readonly kind?: string;
     readonly target?: CommandTarget;
   };
-  const statuses: ProblemStatus[] = [400, 401, 403];
+  const statuses: ProblemStatus[] = [
+    HttpStatus.BAD_REQUEST,
+    HttpStatus.UNAUTHORIZED,
+    HttpStatus.FORBIDDEN,
+  ];
   if (contract.kind === 'query') {
-    if (path.includes('{')) statuses.push(404);
+    if (path.includes('{')) statuses.push(HttpStatus.NOT_FOUND);
   } else {
-    if (contract.target === 'existing') statuses.push(404);
-    statuses.push(409);
-    if (contract.target !== 'new') statuses.push(412);
+    if (contract.target === 'existing') statuses.push(HttpStatus.NOT_FOUND);
+    statuses.push(HttpStatus.CONFLICT);
+    if (contract.target !== 'new') statuses.push(HttpStatus.PRECONDITION_FAILED);
   }
-  statuses.push(429);
+  statuses.push(HttpStatus.TOO_MANY_REQUESTS);
   return statuses;
 }
 

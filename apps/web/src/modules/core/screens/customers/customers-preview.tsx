@@ -24,9 +24,9 @@ import {
   type CustomerListSearch,
   type CustomerSortId,
   customerListSearch,
+  customerViewSearch,
   sortedBy,
   sortOf,
-  urlSearchOf,
 } from '../../customer-list-search.ts';
 import type { CustomerOwner } from '../../customers-data.ts';
 import { useCustomers } from '../../customers-source-context.ts';
@@ -236,7 +236,7 @@ export function CustomersPreview() {
   const view = customerListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: CustomerListSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({ to: '.', search: customerViewSearch(next), replace: true });
   const { snapshot, error, retry } = useCustomers(view.preview);
   const [hiddenColumns, setHiddenColumns] = useState<readonly string[]>([]);
   const lateId = `${searchFieldId}-late`;

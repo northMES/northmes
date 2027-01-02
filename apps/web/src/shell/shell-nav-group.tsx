@@ -27,7 +27,7 @@ import {
   SidebarMenuSubItem,
   useSidebar,
 } from '../ui/primitives/sidebar.tsx';
-import { currentOf } from './shell-pages.ts';
+import { currentOf, shellSearch } from './shell-pages.ts';
 
 export interface ShellNavGroupProps {
   /** The nested group's label and icon. */
@@ -126,6 +126,7 @@ export function ShellNavGroup({
                   render={
                     <Link
                       to={href}
+                      search={shellSearch}
                       activeOptions={{ exact: true }}
                       aria-current={current === 'true' ? 'true' : undefined}
                     />
@@ -174,6 +175,7 @@ export function ShellNavGroup({
                 render={
                   <Link
                     to={href}
+                    search={shellSearch}
                     activeOptions={{ exact: true }}
                     aria-current={current === 'true' ? 'true' : undefined}
                     onClick={() => setOpenMobile(false)}

@@ -54,6 +54,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
   const articleListRoute = createRoute({
     getParentRoute: () => articlesRoute,
     path: '/',
+    staticData: { plantScopedPaging: true },
     // Search, sort and page live in the URL; a key that does not apply falls back on its own.
     // The route keeps the filters as the URL's comma lists, so the router writes them back as
     // such; the screen reads the view from them.
@@ -108,7 +109,7 @@ export function coreRoutes(plantRoute: PlantRoute) {
     getParentRoute: () => customersRoute,
     path: '/',
     validateSearch: (raw: Record<string, unknown>) =>
-      urlSearchOfCustomerList(customerListSearch(raw)),
+      urlSearchOfCustomerList(customerListSearch(raw), raw),
     component: lazyScreen('CustomersScreen'),
   });
   const newCustomerRoute = createRoute({

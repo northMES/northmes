@@ -558,17 +558,27 @@ describe('ReleaseOrdersScreen', () => {
         pageQuery(second, { search: '1001', last: 25, before: 'start51' }),
         pageQuery(third, { search: '1001', after: 'end50' }),
       ],
-      '?q=1001&page=3&after=end50',
+      '?source=plant&q=1001&page=3&after=end50',
     );
     await rowOf('1001-51');
     expect(screen.getByDisplayValue('1001')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Previous' }));
     await rowOf('1001-26');
     await waitFor(() => expect(spoken()).toBe('51 matching production orders. Page 2.'));
-    expect(router.state.location.search).toEqual({ q: '1001', page: 2, before: 'start51' });
+    expect(router.state.location.search).toEqual({
+      source: 'plant',
+      q: '1001',
+      page: 2,
+      before: 'start51',
+    });
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await rowOf('1001-51');
-    expect(router.state.location.search).toEqual({ q: '1001', page: 3, after: 'end50' });
+    expect(router.state.location.search).toEqual({
+      source: 'plant',
+      q: '1001',
+      page: 3,
+      after: 'end50',
+    });
   });
 
   it('#77 shows the server count, follows the cursor and starts a new search on page one', async () => {

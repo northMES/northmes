@@ -6,6 +6,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ChevronDown, Copy, Ellipsis, Pencil, Plus, SlidersHorizontal } from 'lucide-react';
 import { useId, useMemo } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import {
   DataTable,
   type DataTableColumn,
@@ -336,7 +337,7 @@ export function RolesScreen() {
   const companyName = places.company?.name ?? 'the company';
   const forbidden = roles === undefined && isForbidden(error);
   const show = (next: RoleListSearch) => {
-    navigate({ to: '.', search: next, replace: true });
+    navigate({ to: '.', search: keepPlantSource(next), replace: true });
   };
   const shown = rolesOfView(roles ?? [], view);
   const filtered = view.q !== undefined || view.definedBy !== undefined;

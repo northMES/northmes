@@ -35,6 +35,8 @@ export type ArticleGroupKey = 'articleGroup' | 'stockUnit' | 'source';
  * backward (design ui-222, URL keys). Defaults stay out.
  */
 export interface ArticleListSearch {
+  /** Keep live planning links separate from the article's source system. */
+  readonly livePlant?: true;
   readonly q?: string;
   readonly sort?: ArticleSort;
   /** Show archived (design ui-222, LI31): 1 lists archived articles too. */
@@ -112,6 +114,7 @@ const searchKeys = z.object({
  * paging keeps.
  */
 function query({
+  livePlant,
   q,
   sort,
   archived,
@@ -121,6 +124,7 @@ function query({
   group,
 }: ArticleListSearch): ArticleListSearch {
   return {
+    ...(livePlant && { livePlant }),
     ...(q !== undefined && { q }),
     ...(sort !== undefined && { sort }),
     ...(archived !== undefined && { archived }),
@@ -136,12 +140,15 @@ function query({
  * articleGroup=<id>,none.
  */
 export function urlSearchOf(view: ArticleListSearch): Record<string, unknown> {
-  const { articleGroup, stockUnit, source, ...rest } = view;
+  const { articleGroup, stockUnit, source, livePlant, ...rest } = view;
+  const names = source?.join(',');
   return {
     ...rest,
+    ...(livePlant && { source: 'plant' }),
     ...(articleGroup !== undefined && { articleGroup: articleGroup.join(',') }),
     ...(stockUnit !== undefined && { stockUnit: stockUnit.join(',') }),
-    ...(source !== undefined && { source: source.join(',') }),
+    ...(names !== undefined &&
+      (livePlant || names === 'plant' ? { articleSource: names } : { source: names })),
   };
 }
 
@@ -198,8 +205,12 @@ export function articleFilterVariables(view: ArticleListSearch) {
  * without a page counter, means the first page.
  */
 export function articleListSearch(raw: Record<string, unknown>): ArticleListSearch {
-  const { page, after, before, ...rest } = searchKeys.parse(raw);
-  const view = query(rest);
+  const livePlant = raw.source === 'plant';
+  const { page, after, before, ...rest } = searchKeys.parse({
+    ...raw,
+    source: livePlant ? raw.articleSource : (raw.source ?? raw.articleSource),
+  });
+  const view = query({ ...rest, ...(livePlant && { livePlant }) });
   if (page !== undefined && after !== undefined && before === undefined) {
     return { ...view, page, after };
   }

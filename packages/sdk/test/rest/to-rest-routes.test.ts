@@ -3,6 +3,7 @@
 import 'reflect-metadata';
 import {
   type CanActivate,
+  HttpException,
   HttpStatus,
   type INestApplication,
   Injectable,
@@ -329,6 +330,27 @@ describe('toRestRoutes', () => {
       details: { retryAfterSeconds: 42 },
     });
     expect(refused.headers.get('retry-after')).toBeNull();
+  });
+
+  it('ADR0073-W4 a thrown Nest 429 supplies Retry-After and only the public retry details', async () => {
+    const runner = new FakeRunner();
+    runner.run = async () => {
+      throw new HttpException(
+        { message: 'Try again later.', retryAfterSeconds: 13, internal: true },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    };
+    const url = await serve(toRestRoutes([gaugeOperations]), runner);
+    const response = await fetch(`${url}/api/v1/tools/gauges`);
+    const body = await response.json();
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('13');
+    expect(body).toMatchObject({
+      code: 'core.request.rate_limited',
+      details: { retryAfterSeconds: 13 },
+      correlationId: response.headers.get('x-northmes-correlation-id'),
+    });
+    expect(JSON.stringify(body)).not.toContain('internal');
   });
 
   it('ADR0073-W4 a runner that throws answers 500 core.internal with a correlation id and without its message', async () => {

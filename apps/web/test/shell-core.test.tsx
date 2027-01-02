@@ -8,6 +8,7 @@ import { wayOutOf } from '../src/shell/shell-pages.ts';
 import {
   companies,
   crumbs,
+  demoCompanies,
   equipment,
   fakeApi,
   isBefore,
@@ -28,6 +29,36 @@ function api() {
 const articleId = '019a0000-0000-7000-8000-0000000a0001';
 
 describe("core's pages at the plant root (ADR 0074)", () => {
+  it('E04-S04 keeps plant data through the sidebar, Help, All pages and Settings without copying page filters', async () => {
+    const user = userEvent.setup();
+    const { fetch } = fakeApi(
+      {
+        CoreCompanies: demoCompanies,
+        CoreViewer: () => viewer(['core.calendar:read', 'core.equipment:read'], []),
+      },
+      demoCompanies,
+    );
+    renderShellAt('/plant-a/articles?source=plant&q=bolt', shellModules, { fetch });
+    const sidebar = await screen.findByRole('navigation', { name: 'Main' });
+    for (const name of ['Production orders', 'Job orders', 'Planning board', 'Order Gantt']) {
+      expect(within(sidebar).getByRole('link', { name }).getAttribute('href')).toMatch(
+        /\?source=plant$/,
+      );
+    }
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'All pages' }));
+    await screen.findByRole('heading', { name: 'All pages' });
+    const main = within(screen.getByRole('main'));
+    expect(main.getByRole('link', { name: 'Production orders' }).getAttribute('href')).toBe(
+      '/plant-a/planning/orders?source=plant',
+    );
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    const settings = await screen.findByRole('navigation', { name: 'Plant A settings' });
+    expect(within(settings).getByRole('link', { name: 'Calendars' }).getAttribute('href')).toBe(
+      '/plant-a/settings/calendars?source=plant',
+    );
+  });
+
   it('E04-S02 the breadcrumb of a core page has no module crumb: Plant A, Master data, then the page', async () => {
     renderShellAt('/plant-a/articles', shellModules, { fetch: api().fetch });
     await screen.findByRole('heading', { level: 1, name: 'Articles' });
@@ -37,11 +68,20 @@ describe("core's pages at the plant root (ADR 0074)", () => {
   });
 
   it('E04-S02 the breadcrumb of a page under Articles reads Plant A, Master data, Articles, then the page', async () => {
-    renderShellAt('/plant-a/articles/new', shellModules, { fetch: api().fetch });
+    renderShellAt('/plant-a/articles/new?source=plant&q=bolt', shellModules, {
+      fetch: api().fetch,
+    });
     await screen.findByRole('heading', { level: 1, name: 'New article' });
 
     await waitFor(() =>
       expect(crumbs()).toEqual(['Plant A', 'Master data', 'Articles', 'New article']),
+    );
+    const trail = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(trail.getByRole('link', { name: 'Plant A' }).getAttribute('href')).toBe(
+      '/plant-a?source=plant',
+    );
+    expect(trail.getByRole('link', { name: 'Articles' }).getAttribute('href')).toBe(
+      '/plant-a/articles?source=plant',
     );
   });
 

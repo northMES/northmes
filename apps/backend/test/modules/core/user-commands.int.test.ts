@@ -367,7 +367,7 @@ describe('coreCreateUser, coreBlockUser and coreUnblockUser', () => {
     expect(refusals(empty)).toEqual([
       {
         code: 'BAD_USER_INPUT',
-        errorCode: undefined,
+        errorCode: 'core.invalid_input',
         fieldErrors: [
           {
             path: ['email'],

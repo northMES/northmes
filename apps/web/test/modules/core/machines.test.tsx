@@ -263,26 +263,30 @@ describe('the machines list in plant settings (design #688, MA1 to MA9)', () => 
   });
 
   it('#991 MA1 Plannable only, the Group filter and the search live in the URL', async () => {
-    const router = renderCoreAt(machines, [machinesQuery(), companiesQuery(), admin()]);
+    const router = renderCoreAt(`${machines}?source=plant`, [
+      machinesQuery(),
+      companiesQuery(),
+      admin(),
+    ]);
     await screen.findByRole('table', { name: 'Machines' });
     await waitFor(() => expect(machineRows()).toHaveLength(6));
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Plannable only' }));
     await waitFor(() => expect(machineRows()).toEqual(['CNC1', 'CNC2', 'MILL1']));
-    expect(router.state.location.search).toEqual({ plannable: 1 });
+    expect(router.state.location.search).toEqual({ source: 'plant', plannable: 1 });
     await userEvent.click(screen.getByRole('checkbox', { name: 'Plannable only' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Group' }));
     await userEvent.click(screen.getByRole('menuitemcheckbox', { name: /^Assembly/ }));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(machineRows()).toEqual(['ASM1']));
-    expect(router.state.location.search).toEqual({ group: 'ASM' });
+    expect(router.state.location.search).toEqual({ source: 'plant', group: 'ASM' });
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     await waitFor(() => expect(machineRows()).toHaveLength(6));
 
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search machines' }), 'mill');
     await waitFor(() => expect(machineRows()).toEqual(['MILL1']));
-    expect(router.state.location.search).toEqual({ q: 'mill' });
+    expect(router.state.location.search).toEqual({ source: 'plant', q: 'mill' });
   });
 
   it('#991 MA1 a picked group that no row has keeps its name in the chip and its checked item in the menu', async () => {

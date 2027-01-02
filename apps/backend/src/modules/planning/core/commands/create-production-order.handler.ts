@@ -37,7 +37,8 @@ export const createProductionOrderHandler = {
       .where('number', '=', number)
       .where('article_id', '=', input.articleId)
       .where('quantity', '=', input.quantity)
-      .where('priority', input.priority === undefined ? 'is' : '=', input.priority ?? null)
+      .where(sql<boolean>`(case when priority_edited then creation_priority else priority end)
+        is not distinct from ${input.priority ?? null}::integer`)
       .where('creation_deadline_date', '=', sql<Date>`${input.deadlineDate}::date`)
       .where('creation_deadline_time', input.deadlineTime ? '=' : 'is', input.deadlineTime ?? null)
       .executeTakeFirst();

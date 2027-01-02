@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { resolveLocalDateTime } from '@northmes/planning-domain';
 import { z } from 'zod';
 import type { ZoomLevel } from './gantt-data.ts';
 import { type PlanningPreview, planningPreviews } from './planning-preview.ts';
@@ -132,7 +133,8 @@ export function boardSearch(raw: Record<string, unknown>): BoardSearch {
 /**
  * The instant a `from` opens at (ADR 0089): a plain date at the start of that day, which is its
  * production day start at the levels that span hours and its midnight at the others; a date-time
- * at that plant time, the first instant after it in the spring gap (ADR 0024).
+ * at that plant time. A repeated minute opens at its first occurrence so neither setup is
+ * skipped. A missing minute opens at the end of the spring gap (ADR 0024).
  */
 export function startOfFrom(
   from: string,
@@ -142,8 +144,7 @@ export function startOfFrom(
 ): number {
   const clock = zoomLevels[zoom].startsAt === 'productionDay' ? productionDayStart : '00:00';
   const local = from.includes('T') ? from : `${from}T${clock}`;
-  return Temporal.PlainDateTime.from(local).toZonedDateTime(timeZone, { disambiguation: 'later' })
-    .epochMilliseconds;
+  return resolveLocalDateTime(timeZone, local);
 }
 
 /** The `from` of a visible start: its plant-local date-time to the minute, "2026-11-03T13:20". */

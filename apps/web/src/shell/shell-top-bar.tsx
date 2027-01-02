@@ -9,6 +9,7 @@ import { useScrollPaddingTop } from '../ui/lib/use-scroll-padding-top.ts';
 import { buttonVariants } from '../ui/primitives/button.tsx';
 import { useSidebar } from '../ui/primitives/sidebar.tsx';
 import { Tooltip, TooltipContent, TooltipTrigger } from '../ui/primitives/tooltip.tsx';
+import { shellSearch } from './shell-pages.ts';
 
 /** Where the Settings button leads, and whether the page on screen is in settings. */
 export interface SettingsButtonTarget {
@@ -76,6 +77,7 @@ function SettingsButton({ href, current }: SettingsButtonTarget) {
         render={
           <Link
             to={href}
+            search={shellSearch}
             aria-label="Settings"
             aria-current={current ? 'true' : undefined}
             className={cn(

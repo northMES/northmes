@@ -5,6 +5,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Archive, Info, Layers, Pencil, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { FilterChip } from '../../../../ui/components/filter-chip/index.ts';
@@ -206,7 +207,7 @@ export function EquipmentGroupsScreen() {
   const view = equipmentGroupListSearch(useSearch({ strict: false }));
   const navigate = useNavigate();
   const show = (next: EquipmentGroupListSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({ to: '.', search: keepPlantSource(urlSearchOf(next)), replace: true });
   const showArchived = view.archived === 1;
   const setShowArchived = (shown: boolean) => {
     const { archived: _, ...rest } = view;

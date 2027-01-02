@@ -161,7 +161,7 @@ describe('the equipment groups in plant settings (design #729, EG1 to EG9)', () 
   });
 
   it('#983 EG1 filters by Scope through its menu and from the URL, with a chip and Clear filters that gives focus back to Scope', async () => {
-    const router = renderGroupsAt(groups, [
+    const router = renderGroupsAt(`${groups}?source=plant`, [
       groupsQuery([asm, heat, mach]),
       companiesQuery(),
       admin(),
@@ -172,18 +172,20 @@ describe('the equipment groups in plant settings (design #729, EG1 to EG9)', () 
     await userEvent.click(screen.getByRole('button', { name: 'Scope' }));
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Acme AB/ }));
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(router.state.location.search).toEqual({ scope: 'company' }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ source: 'plant', scope: 'company' }),
+    );
     expect(bodyRows(table).map((row) => row[1])).toEqual(['HEAT']);
     expect(statusLine()).toMatch(/^1 equipment group, 0 machines\./);
     await userEvent.click(screen.getByRole('button', { name: 'Remove the scope filter' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Scope' }));
     await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /^Plant A/ }));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(bodyRows(table).map((row) => row[1])).toEqual(['ASM', 'MACH']));
     await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ source: 'plant' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Scope' }));
   });
 

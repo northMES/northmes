@@ -5,6 +5,7 @@ import { useShell } from '@northmes/web-sdk';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Archive, CircleCheck, Pencil, Plus } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { keepPlantSource } from '../../../../plant-source.ts';
 import { ColumnsMenu } from '../../../../ui/components/columns-menu/index.ts';
 import { DataTable, type DataTableColumn } from '../../../../ui/components/data-table/index.ts';
 import { FilterChip } from '../../../../ui/components/filter-chip/index.ts';
@@ -330,7 +331,7 @@ export function MachinesScreen() {
   const view: MachineListSearch = snapshot && calendar ? { ...search, calendar } : search;
   const navigate = useNavigate();
   const show = (next: MachineListSearch) =>
-    navigate({ to: '.', search: urlSearchOf(next), replace: true });
+    navigate({ to: '.', search: keepPlantSource(urlSearchOf(next)), replace: true });
   const showArchived = view.archived === 1;
   const { data, previousData, error, refetch, pageError, retryPage } = useMachines(showArchived);
   const places = usePlaces();
