@@ -158,11 +158,11 @@ describe('defineCommand', () => {
     expect(bus.calls).toEqual([]);
   });
 
-  it('E05-S01 an input that fails the contract returns BAD_USER_INPUT with a fieldErrors entry per Zod issue', async () => {
+  it('E05-S01 an input that fails the contract returns BAD_USER_INPUT and core.invalid_input with a fieldErrors entry per Zod issue', async () => {
     const { schema } = await buildPlanningSchema();
 
     const result = await release(schema, {
-      id: 'po-1',
+      id: 'a',
       expectedVersion: 0,
       note: 'Rush order',
       quantity: 120,
@@ -171,6 +171,7 @@ describe('defineCommand', () => {
     expect(result.errors?.map(({ extensions }) => extensions)).toEqual([
       {
         code: 'BAD_USER_INPUT',
+        errorCode: 'core.invalid_input',
         fieldErrors: [
           { path: ['id'], message: 'Invalid UUID', code: 'invalid_format' },
           {
@@ -582,6 +583,67 @@ describe('defineCommand', () => {
       expect.objectContaining({
         message: expect.stringMatching(/^Invalid input for planning.noteProductionOrder: note:/),
         extensions: expect.objectContaining({ code: 'BAD_USER_INPUT' }),
+      }),
+    );
+  });
+
+  it('E05-S01 a validator cannot echo a rejected value in the GraphQL message or field errors', () => {
+    const contract = defineCommandContract({
+      name: 'planning.noteProductionOrder',
+      target: 'none',
+      fields: z.object({
+        note: z.string().superRefine((value, ctx) => {
+          ctx.addIssue({ code: 'custom', message: `Rejected: ${value}` });
+        }),
+      }),
+      permission: 'planning.productionOrder:note',
+    });
+    expect(() => parseCommandInput(contract, { note: 'private-marker' })).toThrow(
+      expect.objectContaining({
+        message: 'Invalid input for planning.noteProductionOrder: note: Invalid value.',
+        extensions: expect.objectContaining({
+          errorCode: 'core.invalid_input',
+          fieldErrors: [{ path: ['note'], code: 'custom', message: 'Invalid value.' }],
+        }),
+      }),
+    );
+  });
+
+  it.each([
+    ['reasonText', 'private-marker'],
+    ['pin', '0425'],
+    ['name', 'Jo'],
+  ])('E05-S01 a cross-field check cannot echo %s in the GraphQL response', (key, value) => {
+    const contract = defineCommandContract({
+      name: 'planning.noteProductionOrder',
+      target: 'none',
+      fields: z.object({ note: z.string(), [key]: z.string() }).superRefine((data, ctx) => {
+        ctx.addIssue({ code: 'custom', path: ['note'], message: `Rejected: ${data[key]}` });
+      }),
+      permission: 'planning.productionOrder:note',
+    });
+    expect(() => parseCommandInput(contract, { note: 'example', [key]: value })).toThrow(
+      expect.objectContaining({ message: expect.stringContaining('note: Invalid value.') }),
+    );
+  });
+
+  it('E05-S01 a transformed value and numeric PIN stay out of both validation messages', () => {
+    const contract = defineCommandContract({
+      name: 'planning.noteProductionOrder',
+      target: 'none',
+      fields: z
+        .object({ note: z.string().toUpperCase(), pin: z.int() })
+        .superRefine((data, ctx) => {
+          ctx.addIssue({ code: 'custom', path: ['note'], message: `${data.note}: ${data.pin}` });
+        }),
+      permission: 'planning.productionOrder:note',
+    });
+    expect(() => parseCommandInput(contract, { note: 'private-marker', pin: 5678 })).toThrow(
+      expect.objectContaining({
+        message: 'Invalid input for planning.noteProductionOrder: note: Invalid value.',
+        extensions: expect.objectContaining({
+          fieldErrors: [{ path: ['note'], code: 'custom', message: 'Invalid value.' }],
+        }),
       }),
     );
   });

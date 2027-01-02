@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2026 Krister Johansson trading as Flexmatic
+import { HttpStatus } from '@nestjs/common';
 import type { FieldError } from '../errors/domain-error.ts';
 import type { OperationError } from '../operations/runner.ts';
 
@@ -35,17 +36,17 @@ export interface Problem {
 
 /** The title of each status the error model knows (docs/plan/05, error model). */
 const titles: Readonly<Record<number, string>> = {
-  400: 'Invalid input',
-  401: 'Not signed in',
-  403: 'Not permitted',
-  404: 'Not found',
-  409: 'Conflict',
-  412: 'Precondition failed',
-  413: 'Request too large',
-  415: 'Unsupported media type',
-  429: 'Too many requests',
-  503: 'Unavailable',
-  500: 'Unexpected error',
+  [HttpStatus.BAD_REQUEST]: 'Invalid input',
+  [HttpStatus.UNAUTHORIZED]: 'Not signed in',
+  [HttpStatus.FORBIDDEN]: 'Not permitted',
+  [HttpStatus.NOT_FOUND]: 'Not found',
+  [HttpStatus.CONFLICT]: 'Conflict',
+  [HttpStatus.PRECONDITION_FAILED]: 'Precondition failed',
+  [HttpStatus.PAYLOAD_TOO_LARGE]: 'Request too large',
+  [HttpStatus.UNSUPPORTED_MEDIA_TYPE]: 'Unsupported media type',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'Too many requests',
+  [HttpStatus.SERVICE_UNAVAILABLE]: 'Unavailable',
+  [HttpStatus.INTERNAL_SERVER_ERROR]: 'Unexpected error',
 };
 
 /** The `type` URI of a problem with this code. */
@@ -58,7 +59,7 @@ export function problemOf(error: OperationError, instance: string): Problem {
   const { status, code, message, details, fieldErrors = [], correlationId } = error;
   return {
     type: problemType(code),
-    title: titles[status] ?? titles[500] ?? 'Unexpected error',
+    title: titles[status] ?? titles[HttpStatus.INTERNAL_SERVER_ERROR] ?? 'Unexpected error',
     status,
     detail: message,
     instance,

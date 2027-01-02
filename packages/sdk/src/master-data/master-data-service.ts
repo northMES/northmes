@@ -14,7 +14,6 @@ import type {
   MasterDataScope,
   Translation,
 } from '@northmes/contracts';
-import { GraphQLError } from 'graphql';
 import { type Selectable, type SelectQueryBuilder, sql, type Transaction } from 'kysely';
 import type { z } from 'zod';
 import { COMMAND_BUS, type CommandBus, type HandlerContext } from '../commands/command-bus.ts';
@@ -22,6 +21,8 @@ import { registerCommand } from '../commands/define-command.ts';
 import { parseCommandInput } from '../commands/parse-input.ts';
 import { DATABASE, type ScopedDatabase } from '../data/database.ts';
 import { DomainError, type FieldError } from '../errors/domain-error.ts';
+import { invalidGraphQLInput } from '../errors/exception-filter.ts';
+import { fieldErrorsOf } from '../errors/field-errors.ts';
 import type { Connection, ListArgs, ListKit, ListPage } from '../lists/define-list.ts';
 import { noteCreated } from '../operations/outcome.ts';
 import type { MasterDataAccess, MasterDataRequestScope } from './access.ts';
@@ -256,20 +257,10 @@ export function masterDataService<
       if (values[field] == null) continue;
       const result = schemas[field]?.safeParse(values[field]);
       if (result?.success) parsed[field] = result.data;
-      else
-        fieldErrors.push(
-          ...(result?.error.issues ?? []).map(({ message, code }) => ({
-            path: [field],
-            message,
-            code,
-          })),
-        );
+      else if (result) fieldErrors.push(...fieldErrorsOf(result.error, field));
     }
     if (fieldErrors.length > 0) {
-      const problems = fieldErrors.map(({ path, message }) => `${path.join('.')}: ${message}`);
-      throw new GraphQLError(`Invalid filter for ${definition.find.name}: ${problems.join('; ')}`, {
-        extensions: { code: 'BAD_USER_INPUT', fieldErrors },
-      });
+      throw invalidGraphQLInput(`Invalid filter for ${definition.find.name}`, fieldErrors);
     }
     return parsed as MasterDataFilterValues<Definition>;
   }

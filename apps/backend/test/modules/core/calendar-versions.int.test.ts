@@ -388,19 +388,27 @@ describe('E06-S09 calendar versions', () => {
     it('rejects invalid local minutes, reversed intervals, unknown kinds, invalid machines and blank reasons', async () => {
       const { client } = await configured();
       const duplicate = randomUUID();
-      for (const invalid of [
-        { startsLocal: '2027-02-29T00:00' },
-        { endsLocal: '2027-03-28T06:00Z' },
-        { endsLocal: holiday.startsLocal },
-        { startsLocal: '2027-03-29T00:00' },
-        { reason: ' ' },
-        { kind: 'holiday' },
-        { equipmentIds: ['invalid'] },
-        { equipmentIds: [duplicate, duplicate.toUpperCase()] },
-      ]) {
-        expect(
-          (await client.send(add, { input: { ...holiday, ...invalid } })).errors?.[0]?.extensions,
-        ).toMatchObject({ code: 'BAD_USER_INPUT' });
+      const localMinute = 'Enter a plant-local date and time, YYYY-MM-DDTHH:mm.';
+      for (const [invalid, path, message] of [
+        [{ startsLocal: '2027-02-29T00:00' }, ['startsLocal'], localMinute],
+        [{ endsLocal: '2027-03-28T06:00Z' }, ['endsLocal'], localMinute],
+        [{ endsLocal: holiday.startsLocal }, [], 'End must follow start.'],
+        [{ startsLocal: '2027-03-29T00:00' }, [], 'End must follow start.'],
+        [{ reason: ' ' }, ['reason'], expect.any(String)],
+        [{ kind: 'holiday' }, ['kind'], expect.any(String)],
+        [{ equipmentIds: ['invalid'] }, ['equipmentIds', 0], 'Invalid machine id.'],
+        [
+          { equipmentIds: [duplicate, duplicate.toUpperCase()] },
+          ['equipmentIds'],
+          'Choose each machine once.',
+        ],
+      ] as const) {
+        const answer = await client.send(add, { input: { ...holiday, ...invalid } });
+        expect(answer.errors?.[0]?.extensions).toMatchObject({
+          code: 'BAD_USER_INPUT',
+          errorCode: 'core.invalid_input',
+          fieldErrors: expect.arrayContaining([expect.objectContaining({ path, message })]),
+        });
       }
     });
 
